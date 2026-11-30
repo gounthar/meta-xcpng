@@ -13,6 +13,9 @@
 # ethtool, missed there only because that test installed with --nodeps).
 # Round 17: source unchanged (245b33a319); xenopsd/xc follows the Xen 4.23
 # OCaml bindings of xen-riscv64 83bc08b23d (patches under "# Xen 4.21").
+# Round 18: xenopsd and squeezed find the control domain instead of
+# assuming domid 0 (Patch2006; needs Xenctrl.domain_get_capabilities from
+# xen-riscv64 b305b3e7d2). The K3 dom0less control domain is domid 1.
 # Release orders rounds by the round number after the date, from round 14
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
@@ -77,7 +80,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.17.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.18.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -136,6 +139,8 @@ Patch2002: xen-4.20-domctl_create_config.altp2m_opts.patch
 Patch2003: xen-4.21-domain_create_flag.CDF_TRAP_UNMAPPED_ACCESS.patch
 Patch2004: xen-4.21-domctl_create_config.altp2m_count.patch
 Patch2005: xen-riscv-k3-drop-arm-clock_frequency.patch
+# riscv64: control domain discovered at runtime, fallback 0 (gounthar/xcpng-riscv64#246, #248).
+Patch2006: xen-control-domid.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

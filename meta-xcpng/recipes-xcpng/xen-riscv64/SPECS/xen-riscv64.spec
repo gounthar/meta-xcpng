@@ -9,7 +9,7 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 83bc08b23d
+%global rev b305b3e7d2
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
@@ -190,6 +190,11 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Mon Nov 30 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261130.gitb305b3e7d2
+- xen-init-dom0 sets up the control domain Xen reports, not domain 0
+  (on the K3 the dom0less hardware/control domain is domid 1)
+- xenctrl OCaml bindings: add domain_get_capabilities
+
 * Mon Nov 30 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261130.git83bc08b23d
 - Rebase on olkur riscv-next-upstreaming (Xen 4.23) with the K3
   hardware-domain commits

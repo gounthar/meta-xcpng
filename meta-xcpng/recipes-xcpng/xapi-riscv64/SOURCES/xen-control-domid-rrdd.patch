@@ -1,0 +1,99 @@
+From 4eccb2181ef66babd1152e3849889eaccd737d0f Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 1 Dec 2026 00:14:39 +0100
+Subject: [PATCH 2/2] xcp-rrdd plugins: find the control domain instead of
+ assuming domid 0
+
+rrdp-iostat read block backend entries under /local/domain/0/backend,
+and rrdp-squeezed took dom0 free memory from /proc/meminfo only for
+domid 0. On the K3 the control domain, which runs the backends, is
+domid 1 and there is no domain 0: iostat would find no backends, and
+squeezed would report the control domain memory through the balloon
+path meant for guests.
+
+rrdp-iostat builds its backend root from the relative xenstore key
+"domid", which is the domid of the domain the plugin runs in (1 on the
+K3, read with xenstore-read), falling back to 0. It reads it outside
+the existing with_xs blocks rather than nesting a second call. The
+squeezed plugin already links xenctrl_ext, so it uses
+Xenctrlext.control_domid like xenopsd.
+
+Not exercised on the K3 yet: no VM disk exists there.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xcp-rrdd/bin/rrdp-iostat/rrdp_iostat.ml | 21 ++++++++++++++-----
+ .../bin/rrdp-squeezed/rrdp_squeezed.ml        |  2 +-
+ 2 files changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/ocaml/xcp-rrdd/bin/rrdp-iostat/rrdp_iostat.ml b/ocaml/xcp-rrdd/bin/rrdp-iostat/rrdp_iostat.ml
+index 4b4024e58..1f79df39e 100644
+--- a/ocaml/xcp-rrdd/bin/rrdp-iostat/rrdp_iostat.ml
++++ b/ocaml/xcp-rrdd/bin/rrdp-iostat/rrdp_iostat.ml
+@@ -29,11 +29,21 @@ let get_vdi_to_vm_map () = !vdi_to_vm_map
+ 
+ let vdi_to_vm_map_last_updated_counter = ref None
+ 
++(* Block backends live in the control domain, whose domid is 0 on a classic
++   boot and allocated on a Xen dom0less boot (RISC-V K3, domid 1). A relative
++   xenstore path resolves in the home of the connecting domain, so "domid" is
++   our own domid. Falls back to 0. *)
++let backend_root () =
++  let domid = try with_xs (fun xs -> xs.Xs.read "domid") with _ -> "0" in
++  Printf.sprintf "/local/domain/%s/backend" domid
++
+ let update_vdi_to_vm_map () =
+   let create_new_vdi_to_vm_map () =
+-    (* We get a VM's VDI information from xenstore, /local/domain/0/backend/vbd/<domid>/<vbdid> *)
++    (* We get a VM's VDI information from xenstore,
++       /local/domain/<control domid>/backend/vbd/<domid>/<vbdid> *)
+     let base_paths =
+-      ["/local/domain/0/backend/vbd"; "/local/domain/0/backend/vbd3"]
++      let root = backend_root () in
++      [root ^ "/vbd"; root ^ "/vbd3"]
+     in
+     try
+       let _, domUs, _ = Xenctrl.with_intf Xenctrl_lib.domain_snapshot in
+@@ -489,11 +499,11 @@ module Blktap3_stats_wrapper = struct
+   let get_stats () =
+     let pid_from_xs (domid, devid) =
+       try
++        let root = backend_root () in
+         let result =
+           with_xs (fun xs ->
+               let path =
+-                Printf.sprintf "/local/domain/0/backend/vbd3/%d/%d/kthread-pid"
+-                  domid devid
++                Printf.sprintf "%s/vbd3/%d/%d/kthread-pid" root domid devid
+               in
+               Some (int_of_string (xs.Xs.read path))
+           )
+@@ -946,10 +956,11 @@ let domid_devid_to_last_stats_blktap3 = ref None
+ let get_blkback_devs () : ((string * string) * string) list =
+   try
+     let _, domUs, _ = Xenctrl.with_intf Xenctrl_lib.domain_snapshot in
++    let root = backend_root () in
+     with_xs (fun xs ->
+         List.concat_map
+           (fun (_, _, domid) ->
+-            let path = Printf.sprintf "/local/domain/0/backend/vbd/%d" domid in
++            let path = Printf.sprintf "%s/vbd/%d" root domid in
+             let vbds =
+               try xs.Xs.directory path with Xs_protocol.Enoent _ -> []
+             in
+diff --git a/ocaml/xcp-rrdd/bin/rrdp-squeezed/rrdp_squeezed.ml b/ocaml/xcp-rrdd/bin/rrdp-squeezed/rrdp_squeezed.ml
+index 951b7a8b1..d38d979f2 100644
+--- a/ocaml/xcp-rrdd/bin/rrdp-squeezed/rrdp_squeezed.ml
++++ b/ocaml/xcp-rrdd/bin/rrdp-squeezed/rrdp_squeezed.ml
+@@ -326,7 +326,7 @@ let generate_vm_sources domains =
+         target
+     in
+     let free () =
+-      if domid = 0 then
++      if domid = Xenctrlext.control_domid () then
+         free_dom0 uuid
+       else
+         Option.bind free (free_other uuid)
+-- 
+2.56.1
+

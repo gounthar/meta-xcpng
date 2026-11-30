@@ -21,6 +21,8 @@
 # that does not exist, and round 18 died on setperms at start-up.
 # Round 20: xapi records the real domid of the control domain (Patch2008):
 # round 19 ran on the K3 with dom-id 0 in the record of domid 1.
+# Round 21: device backends and the rrdd iostat/squeezed plugins treat the
+# control domain, not domain 0, as local (Patch2009, Patch2010).
 # Release orders rounds by the round number after the date, from round 14
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
@@ -85,7 +87,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.20.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.21.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -148,6 +150,8 @@ Patch2005: xen-riscv-k3-drop-arm-clock_frequency.patch
 Patch2006: xen-control-domid.patch
 Patch2007: xen-control-domid-acl.patch
 Patch2008: xapi-dom0-domid.patch
+Patch2009: xen-control-domid-backends.patch
+Patch2010: xen-control-domid-rrdd.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

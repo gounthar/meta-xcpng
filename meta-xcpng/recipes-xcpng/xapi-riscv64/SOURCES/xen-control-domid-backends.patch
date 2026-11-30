@@ -1,0 +1,123 @@
+From c07fe582a7bd62de49c1892c773dd6d506881ad2 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 1 Dec 2026 00:14:39 +0100
+Subject: [PATCH 1/2] xenopsd: treat the control domain, not domain 0, as the
+ local backend
+
+Block devices get their backend domid from Policy.get_backend_vm, which
+names the control domain VM; domid_of_uuid turns that into 1 on the
+K3, where the control domain is domid 1 and there is no domain 0. VIF
+and local disk backends use this_domid, which is also 1 there. So the
+backends already live in the control domain, but several places still
+spell "the backend is local" as domid 0:
+
+- run_hotplug_scripts forced hotplug scripts on for any backend in a
+  domain other than 0, so every K3 device would take the driver
+  domain path.
+- needs_closing_before_force only applied the blkback close-first fix
+  to backends in domain 0.
+- the dom0-plug (CA-15605) and dom0-unplug (CA-13506) shortcuts,
+  which skip waiting for the frontend, only matched domain 0.
+- domain destroy cleaned backend entries under /local/domain/0 only.
+- PCI plug wrote msitranslate and power_mgmt under /local/domain/0.
+
+Use Xenctrlext.control_domid for each. On a classic boot it is 0, so
+x86 behaviour does not change.
+
+Not exercised on the K3 yet: no VM or VBD has been plugged there. The
+start-up path, which this does not touch, is what has run.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xenopsd/xc/device.ml            | 13 +++++++++----
+ ocaml/xenopsd/xc/domain.ml            |  4 +++-
+ ocaml/xenopsd/xc/xenops_server_xen.ml |  6 ++++--
+ 3 files changed, 16 insertions(+), 7 deletions(-)
+
+diff --git a/ocaml/xenopsd/xc/device.ml b/ocaml/xenopsd/xc/device.ml
+index c128986f8..b100eb86e 100644
+--- a/ocaml/xenopsd/xc/device.ml
++++ b/ocaml/xenopsd/xc/device.ml
+@@ -334,7 +334,8 @@ module Generic = struct
+     clean_shutdown_wait task ~xs ~ignore_transients:false x
+ 
+   let run_hotplug_scripts (x : device) =
+-    !Xenopsd.run_hotplug_scripts || x.backend.domid > 0
++    !Xenopsd.run_hotplug_scripts
++    || x.backend.domid <> Xenctrlext.control_domid ()
+ 
+   (* Linux blkback in dom0, with xenopsd running the hotplug scripts: the
+      one case where hard_shutdown_complete waits for the backend to reach
+@@ -342,7 +343,9 @@ module Generic = struct
+      nodes are gone, blkback unregisters the device, and xenbus writes
+      Closed on removal only if the backend is already Closing. *)
+   let needs_closing_before_force x =
+-    x.backend.domid = 0 && x.backend.kind = Vbd "vbd" && run_hotplug_scripts x
++    x.backend.domid = Xenctrlext.control_domid ()
++    && x.backend.kind = Vbd "vbd"
++    && run_hotplug_scripts x
+ 
+   let hard_shutdown_request ~xs (x : device) =
+     debug "Device.Generic.hard_shutdown_request %s" (string_of_device x) ;
+@@ -623,7 +626,8 @@ module Vbd_Common = struct
+       Hotplug.run_hotplug_script x ["remove"] ;
+     (* As for add above, if the frontend is in dom0, we can wait for the
+        frontend to unplug as well as the backend. CA-13506 *)
+-    if x.frontend.domid = 0 && x.backend.domid = 0 then
++    let control = Xenctrlext.control_domid () in
++    if x.frontend.domid = control && x.backend.domid = control then
+       Hotplug.wait_for_frontend_unplug task ~xs x
+ 
+   let free_device ~xs hvm domid =
+@@ -779,7 +783,8 @@ module Vbd_Common = struct
+        need to wait for this condition to make the template installers work. NB
+        if the custom hotplug script fires this implies that the xenbus state
+        reached "connected", so we don't have to check for that first. *)
+-    if device.frontend.domid = 0 && device.backend.domid = 0 then (
++    let control = Xenctrlext.control_domid () in
++    if device.frontend.domid = control && device.backend.domid = control then (
+       try
+         (* CA-15605: clean up on dom0 block-attach failure *)
+         Hotplug.wait_for_frontend_plug task ~xs device
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index bba7997ec..5cd04fb6b 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -955,7 +955,9 @@ let destroy (task : Xenops_task.task_handle) ~xc ~xs ~qemu_domid ~vtpm ~dm domid
+   debug "VM = %s; domid = %d; deleting backends" (Uuidx.to_string uuid) domid ;
+   List.iter
+     (fun path ->
+-      let backend_path = xs.Xs.getdomainpath 0 ^ path in
++      let backend_path =
++        xs.Xs.getdomainpath (Xenctrlext.control_domid ()) ^ path
++      in
+       let all_backend_types = try xs.Xs.directory backend_path with _ -> [] in
+       List.iter
+         (fun ty ->
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index 46afde36c..8b59f3036 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -3866,7 +3866,8 @@ module PCI = struct
+         let vm_t = DB.read_exn vm in
+         let persistent = vm_t.VmExtra.persistent in
+         xs.Xs.write
+-          (Printf.sprintf "/local/domain/0/backend/pci/%d/0/msitranslate"
++          (Printf.sprintf "/local/domain/%d/backend/pci/%d/0/msitranslate"
++             (Xenctrlext.control_domid ())
+              frontend_domid
+           )
+           ( if persistent.VmExtra.pci_msitranslate then
+@@ -3875,7 +3876,8 @@ module PCI = struct
+               "0"
+           ) ;
+         xs.Xs.write
+-          (Printf.sprintf "/local/domain/0/backend/pci/%d/0/power_mgmt"
++          (Printf.sprintf "/local/domain/%d/backend/pci/%d/0/power_mgmt"
++             (Xenctrlext.control_domid ())
+              frontend_domid
+           )
+           ( if persistent.VmExtra.pci_power_mgmt then
+-- 
+2.56.1
+

@@ -1,0 +1,32 @@
+From 011e9f659503120ef30f183a336e6448697de7be Mon Sep 17 00:00:00 2001
+From: Andrew Cooper <andrew.cooper3@citrix.com>
+Date: Tue, 13 Aug 2024 16:04:02 +0100
+Subject: [PATCH] Xen-4.20+ domctl_create_config.altp2m_ops
+
+https://xenbits.xen.org/gitweb/?p=xen.git;a=commitdiff;h=fb45a35ad7832ea606fa741e10bacd5691b1dd65
+
+Signed-off-by: Andrew Cooper <andrew.cooper3@citrix.com>
+---
+ ocaml/xenopsd/xc/domain.ml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index 228025108..1cdc9a877 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -106,6 +106,7 @@ type domctl_create_config = Xenctrl.domctl_create_config = {
+   ; max_grant_frames: int
+   ; max_maptrack_frames: int
+   ; max_grant_version: int
++  ; altp2m_opts: int32
+   ; vmtrace_buf_kb: int32
+   ; cpupool_id: int32
+   ; arch: arch_domainconfig
+@@ -510,6 +511,7 @@ let make ~xc ~xs vm_info vcpus domain_config uuid final_uuid no_sharept
+           else
+             1
+         )
++    ; altp2m_opts= 0l
+     ; vmtrace_buf_kb= 0l
+     ; cpupool_id= 0l
+     ; arch= domain_config

@@ -19,6 +19,8 @@
 # Round 19: xenopsd makes the control domain, not domain 0, the owner of
 # the xenstore nodes it creates (Patch2007): C xenstored refuses an owner
 # that does not exist, and round 18 died on setperms at start-up.
+# Round 20: xapi records the real domid of the control domain (Patch2008):
+# round 19 ran on the K3 with dom-id 0 in the record of domid 1.
 # Release orders rounds by the round number after the date, from round 14
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
@@ -83,7 +85,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.19.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.20.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -145,6 +147,7 @@ Patch2005: xen-riscv-k3-drop-arm-clock_frequency.patch
 # riscv64: control domain discovered at runtime, fallback 0 (gounthar/xcpng-riscv64#246, #248).
 Patch2006: xen-control-domid.patch
 Patch2007: xen-control-domid-acl.patch
+Patch2008: xapi-dom0-domid.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

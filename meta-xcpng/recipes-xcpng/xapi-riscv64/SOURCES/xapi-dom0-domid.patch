@@ -1,0 +1,67 @@
+From 969d8b1ebc0b9f43c8484ed7f644513128cce950 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Mon, 30 Nov 2026 23:14:30 +0100
+Subject: [PATCH] xapi: record the real domid of the control domain
+
+xapi wrote dom-id 0 into the control domain VM record, both when it
+creates the record and on every start-up. On the K3 the control domain
+is domid 1 (Xen dom0less boot) and there is no domain 0, yet
+"xe vm-list is-control-domain=true params=dom-id" printed 0.
+
+Read the domid from xenstore instead: a relative path resolves in the
+home of the connecting domain, so "domid" is the domid of the domain
+xapi runs in. On the K3 dom0, "xenstore-read domid" prints 1. If the
+read fails, keep 0 as before.
+
+xenstore, not Xenctrl: xapi does not link xenctrl, and it already uses
+ezxenstore (pvs_proxy_control, vm_sysprep).
+
+The other literal domid 0 left in ocaml/xapi is the varstored sandbox
+(varstore_rm_with_sandbox, UEFI NVRAM), which RISC-V does not use.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xapi/create_misc.ml | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/ocaml/xapi/create_misc.ml b/ocaml/xapi/create_misc.ml
+index c5d3aa567..39bb90ecd 100644
+--- a/ocaml/xapi/create_misc.ml
++++ b/ocaml/xapi/create_misc.ml
+@@ -178,6 +178,14 @@ let read_localhost_info ~__context =
+ (** [mkints n] creates a list [1; 2; .. ; n] *)
+ let rec mkints = function 0 -> [] | n -> mkints (n - 1) @ [n]
+ 
++(* The domid of the domain xapi runs in, the control domain. It is 0 on a
++   classic boot; on a Xen dom0less boot (RISC-V K3) it is allocated, and there
++   is no domain 0. A relative xenstore path is resolved in the home of the
++   connecting domain, so "domid" is our own domid. Falls back to 0. *)
++let control_domid () =
++  let open Ezxenstore_core.Xenstore in
++  try with_xs (fun xs -> Int64.of_string (xs.Xs.read "domid")) with _ -> 0L
++
+ (** Ensures that the database has all the necessary records for domain
+     zero, and that the records are up-to-date. Includes the following:
+ 
+@@ -301,7 +309,8 @@ and create_domain_zero_record ~__context ~domain_zero_ref (host_info : host_info
+     ~memory_target:memory.target ~memory_static_max:memory.static_max
+     ~memory_dynamic_max:memory.dynamic_max ~resident_on:localhost
+     ~scheduled_to_be_resident_on:Ref.null ~affinity:localhost
+-    ~suspend_VDI:Ref.null ~domid:0L ~domarch ~is_control_domain:true
++    ~suspend_VDI:Ref.null ~domid:(control_domid ()) ~domarch
++    ~is_control_domain:true
+     ~is_a_template:false ~is_default_template:false ~is_a_snapshot:false
+     ~snapshot_time:Date.epoch ~snapshot_of:Ref.null
+     ~transportable_snapshot_id:"" ~snapshot_info:[] ~snapshot_metadata:""
+@@ -398,7 +407,7 @@ and update_domain_zero_record ~__context ~domain_zero_ref (host_info : host_info
+   let localhost = Helpers.get_localhost ~__context in
+   let cpus = count_cpus () |> Int64.of_int in
+   Db.VM.set_power_state ~__context ~self:domain_zero_ref ~value:`Running ;
+-  Db.VM.set_domid ~__context ~self:domain_zero_ref ~value:0L ;
++  Db.VM.set_domid ~__context ~self:domain_zero_ref ~value:(control_domid ()) ;
+   Helpers.update_domain_zero_name ~__context localhost host_info.hostname ;
+   Db.VM.set_VCPUs_max ~__context ~self:domain_zero_ref ~value:cpus ;
+   Db.VM.set_VCPUs_at_startup ~__context ~self:domain_zero_ref ~value:cpus
+-- 
+2.56.1
+

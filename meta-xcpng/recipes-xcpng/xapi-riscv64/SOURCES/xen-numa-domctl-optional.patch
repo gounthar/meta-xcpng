@@ -1,0 +1,38 @@
+From f0519a87f2852849b3acb4da65339879d9531925 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 1 Dec 2026 08:49:10 +0100
+Subject: [PATCH] xenctrlext: no NUMA node pages is no NUMA info, not an error
+
+DomainNuma.state falls back to its default (nodes = -1, "could not
+obtain a meaningful value") when the stub fails with Failure. That
+happens when libxenctrl was built without XEN_DOMCTL_NUMA_OP_GET_NODE_PAGES.
+If libxenctrl has the domctl but the hypervisor does not implement it,
+Xenctrl.Error comes back instead. That is the case for RISC-V Xen, which
+returns ENOSYS. The exception escaped. On a K3 it broke xenopsd's VM
+state update for a new domain (xenops_server_xen.ml), so the cleanup
+after a failed VM.start failed too and left the domain behind in Xen.
+
+Treat Xenctrl.Error the same as Failure. The caller only reports this
+as statistics.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/libs/xenctrl-ext/xenctrlext.ml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ocaml/libs/xenctrl-ext/xenctrlext.ml b/ocaml/libs/xenctrl-ext/xenctrlext.ml
+index df4b00d18..a184ef290 100644
+--- a/ocaml/libs/xenctrl-ext/xenctrlext.ml
++++ b/ocaml/libs/xenctrl-ext/xenctrlext.ml
+@@ -174,7 +174,7 @@ module DomainNuma = struct
+       in
+       let optimised = nodes = 1 || nodes < host_nodes in
+       {optimised; nodes; memory}
+-    with Failure _ -> default
++    with Failure _ | Xenctrl.Error _ -> default
+ end
+ 
+ (* The control domain is domain 0 on a classic boot, but Xen dom0less
+-- 
+2.56.1
+

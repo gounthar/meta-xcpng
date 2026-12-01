@@ -23,6 +23,8 @@
 # round 19 ran on the K3 with dom-id 0 in the record of domid 1.
 # Round 21: device backends and the rrdd iostat/squeezed plugins treat the
 # control domain, not domain 0, as local (Patch2009, Patch2010).
+# Round 22: NUMA node pages that the hypervisor cannot report (ENOSYS on
+# RISC-V) are no NUMA info, not an exception that ends VM.start cleanup (Patch2011).
 # Release orders rounds by the round number after the date, from round 14
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
@@ -87,7 +89,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.21.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.22.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -152,6 +154,8 @@ Patch2007: xen-control-domid-acl.patch
 Patch2008: xapi-dom0-domid.patch
 Patch2009: xen-control-domid-backends.patch
 Patch2010: xen-control-domid-rrdd.patch
+# riscv64: the hypervisor may not implement XEN_DOMCTL_numa_op (gounthar/xcpng-riscv64#252).
+Patch2011: xen-numa-domctl-optional.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

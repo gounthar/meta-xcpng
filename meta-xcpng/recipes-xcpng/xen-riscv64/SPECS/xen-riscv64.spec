@@ -9,14 +9,14 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 9fe69edc63
+%global rev f023a7c304
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261201.git%{rev}%{?dist}
+Release: 0.riscv64.20261201.2.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -190,6 +190,10 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Tue Dec 01 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261201.2.gitf023a7c304
+- RISC-V public header defines GUEST_RAM_BASE, so libxenguest
+  initialises the guest RAM base (xenguest aborted in meminit)
+
 * Tue Dec 01 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261201.git9fe69edc63
 - Toolstack-built RISC-V guests: Xen pause, vCPU context and domain
   teardown; libxenguest sets the boot vCPU (pc, hart ID, device tree)

@@ -9,14 +9,14 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 9b98333111
+%global rev 77ace39be0
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261201.3.git%{rev}%{?dist}
+Release: 0.riscv64.20261201.4.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -190,6 +190,11 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Tue Dec 01 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261201.4.git77ace39be0
+- xenguest gives RISC-V guests the host's timebase frequency instead of
+  QEMU's 10 MHz, so guest clocks run at the right rate on the K3
+  (gounthar/xcpng-riscv64#278)
+
 * Tue Dec 01 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261201.3.git9b98333111
 - xenctrl OCaml stub rounds the RISC-V P2M pool size up to the MiB,
   so xapi can start a VM a second time

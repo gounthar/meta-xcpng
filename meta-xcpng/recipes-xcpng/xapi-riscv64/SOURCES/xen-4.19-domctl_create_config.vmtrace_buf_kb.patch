@@ -1,0 +1,32 @@
+From 11f7e5dca3f2b643485559eef74a5a35c9e7a01e Mon Sep 17 00:00:00 2001
+From: Andrew Cooper <andrew.cooper3@citrix.com>
+Date: Fri, 9 Feb 2024 19:49:15 +0000
+Subject: [PATCH] Xen-4.19+ domctl_create_config.vmtrace_buf_kb
+
+https://xenbits.xen.org/gitweb/?p=xen.git;a=commitdiff;h=e36c106b0b0e66c43855cdfdb6d41356c57ec577
+
+Signed-off-by: Andrew Cooper <andrew.cooper3@citrix.com>
+---
+ ocaml/xenopsd/xc/domain.ml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index 24574a7e3..228025108 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -106,6 +106,7 @@ type domctl_create_config = Xenctrl.domctl_create_config = {
+   ; max_grant_frames: int
+   ; max_maptrack_frames: int
+   ; max_grant_version: int
++  ; vmtrace_buf_kb: int32
+   ; cpupool_id: int32
+   ; arch: arch_domainconfig
+ }
+@@ -509,6 +510,7 @@ let make ~xc ~xs vm_info vcpus domain_config uuid final_uuid no_sharept
+           else
+             1
+         )
++    ; vmtrace_buf_kb= 0l
+     ; cpupool_id= 0l
+     ; arch= domain_config
+     }

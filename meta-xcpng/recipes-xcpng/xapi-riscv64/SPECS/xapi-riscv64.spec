@@ -1,9 +1,9 @@
 # riscv64 build of xapi from the RISC-V xen-api fork (Baptiste Le Duc,
 # github.com/baptleduc/xen-api, branch riscv) plus the gounthar/xcpng-riscv64
 # rrdp and xenopsd patches, at 245b33a319. Copy of xapi.spec with: that source, the
-# x86 qemu-wrapper patches and the Xen 4.21 API patches dropped (this
-# tree builds against the RISC-V Xen 4.18 tree, xen-riscv64), and the
-# test suite skipped (hours under emulation). Experimental.
+# x86 qemu-wrapper patches dropped, the Xen 4.19-4.21 API patches below
+# (xen-riscv64 is now the K3 tree, Xen 4.23), and the test suite skipped
+# (hours under emulation). Experimental.
 %global rev 245b33a319
 # riscv64, from the Kitten dom0 runtime test (2026-10-03): Requires on ssmtp,
 # dmv-utils, vmss, xs-presets, the zipkin exporter, fasteners, nbd,
@@ -11,6 +11,8 @@
 # dropped (not exercised yet, no VM started on that image); xenopsd-xc needs
 # zstd (its start-up check fails without it; xcp-networkd already requires
 # ethtool, missed there only because that test installed with --nodeps).
+# Round 17: source unchanged (245b33a319); xenopsd/xc follows the Xen 4.23
+# OCaml bindings of xen-riscv64 83bc08b23d (patches under "# Xen 4.21").
 # Release orders rounds by the round number after the date, from round 14
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
@@ -37,7 +39,7 @@
 # openssh-server (xapi crash-looped without it) and dracut (an essential
 # executable it checks), and ships busybox=/usr/sbin/busybox in xapi.conf.d.
 # riscv64: XCP-ng patches 1001-1006 are already in this fork (it is based
-# on the XCP-ng xen-api tree); no patch is applied.
+# on the XCP-ng xen-api tree); only the Xen API patches below are applied.
 # riscv64: no runtime Requires on sm, swtpm, emu-manager or qemu (x86 HVM
 # pieces, or not used by this stack); xen-dom0-tools is xen-tools here,
 # without the 4.13/4.20 version floors (the RISC-V Xen tree is 4.18).
@@ -75,7 +77,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.16.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.17.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -125,6 +127,15 @@ Source27: xcpng-ntp.conf
 # XS patches (present in v26.9.0)
 
 # Xen 4.21
+# riscv64: this fork predates the upstream xen-api mirrors of Xen 4.19+ and
+# 4.20+ (Andrew Cooper, 11f7e5dca and 011e9f659), so those come first, then
+# the two XCP-ng Xen 4.21 patches (Julian Vetter), then the removal of the
+# Arm clock_frequency that the K3 Xen tree carries (Xen baaa185201).
+Patch2001: xen-4.19-domctl_create_config.vmtrace_buf_kb.patch
+Patch2002: xen-4.20-domctl_create_config.altp2m_opts.patch
+Patch2003: xen-4.21-domain_create_flag.CDF_TRAP_UNMAPPED_ACCESS.patch
+Patch2004: xen-4.21-domctl_create_config.altp2m_count.patch
+Patch2005: xen-riscv-k3-drop-arm-clock_frequency.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

@@ -34,6 +34,8 @@
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
 # does not move lets the git id decide. Bump the round number every round.
+# Round 26: Patch2014, xe vif-create mac=random draws six bytes again
+# (upstream xen-api#7294, gounthar/xcpng-riscv64#271).
 # Round 16: source unchanged (245b33a319); xcp-networkd requires dhcp-client
 # again, now built by the dhcp-src recipe (xcpng-riscv64 #61). Round 15
 # rebuilt round 14 unchanged and was not published.
@@ -94,7 +96,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.25.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.26.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -165,6 +167,9 @@ Patch2011: xen-numa-domctl-optional.patch
 Patch2012: xen-store-console-domid.patch
 # blkback runs in the control domain, not domain 0 (gounthar/xcpng-riscv64#257).
 Patch2013: xen-hotplug-control-domid.patch
+# xe vif-create mac=random repeated one random byte; upstream xapi-project/xen-api#7294
+# (gounthar/xcpng-riscv64#271).
+Patch2014: xapi-vif-random-mac.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

@@ -1,0 +1,37 @@
+From 9b1674e06751978f3ea512a15c37a5f9ac430ab8 Mon Sep 17 00:00:00 2001
+From: Julian Vetter <julian.vetter@vates.tech>
+Date: Fri, 25 Sep 2026 15:35:51 +0200
+Subject: [PATCH] xe: make vif-create mac=random generate a random MAC again
+
+Commit 78a83cde7 ("CP-39551: avoid warnings in xapi-cli-server") changed
+random_mac_local from 'Array.init 6 (fun _ -> Random.int 0x100)' to
+'Array.make 6 (Random.int 0x100)'. This evaluates Random.int only once
+and repeats that byte six times, e.g. 5a:58:58:58:58:58. Restore the
+use of Array.init so every byte is drawn independently.
+
+Tested on an XCP-ng host via 'xe vif-create ... mac=random' returned
+5a:58:58:58:58:58.
+
+Signed-off-by: Julian Vetter <julian.vetter@vates.tech>
+(cherry picked from commit 35b4300d061ca478db2e85d697c42e03693db493)
+---
+ ocaml/xapi-cli-server/record_util.ml | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/ocaml/xapi-cli-server/record_util.ml b/ocaml/xapi-cli-server/record_util.ml
+index 1c1a3dc74..c92a8d1ed 100644
+--- a/ocaml/xapi-cli-server/record_util.ml
++++ b/ocaml/xapi-cli-server/record_util.ml
+@@ -556,7 +556,8 @@ let mac_from_int_array macs =
+     macs.(3) macs.(4) macs.(5)
+ 
+ (* generate a random mac that is locally administered *)
+-let random_mac_local () = mac_from_int_array (Array.make 6 (Random.int 0x100))
++let random_mac_local () =
++  mac_from_int_array (Array.init 6 (fun _ -> Random.int 0x100))
+ 
+ (* Intentional shadowing - inconsistent underscore/dash *)
+ let vm_placement_policy_to_string = function
+-- 
+2.56.1
+

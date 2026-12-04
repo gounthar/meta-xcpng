@@ -1,6 +1,6 @@
 # Xen and its tools for riscv64, from the RISC-V Xen tree (see the spec).
 # Package names follow xen.spec; local.conf prefers this recipe on riscv64.
-inherit srpm-intree
+inherit srpm-intree build-cache-dnf build-cache-ccache
 SRPM_NAME = "xen"
 SPECFILE = "SPECS/xen-riscv64.spec"
 RDEPENDS:xen-dom0-libs = "lzo yajl json-c libfdt"

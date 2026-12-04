@@ -1,0 +1,109 @@
+From bfc6960b9d81a5894a77bc7d182fd7af66667538 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Mon, 30 Nov 2026 22:11:27 +0100
+Subject: [PATCH] xenopsd: give xenstore nodes to the control domain, not
+ domain 0
+
+C xenstored refuses an ACL whose owner is a domain that does not exist:
+on the K3, where the control domain is domid 1 and there is no domain
+0, "xenstore-chmod /p n0" fails with ENOENT and "n1" succeeds. An ACL
+entry naming domain 0 is still accepted; only the owner is checked.
+
+So with the previous commit xenopsd-xc got past check_domain0_uuid and
+then died in Xenops_server_xen.init on
+Xs_protocol.Enoent("setperms"), setting the owner of
+/mh/XenSource-TM_XenEnterprise-TM to 0.
+
+Use Xenctrlext.control_domid for the owner there and at the other four
+places that make domain 0 the owner of a node: the guest agent
+features tree, roperm_for_guest, the read-only frontend path in
+Device_common, and the zeroperm of the tree of a new domain. The last
+three only run when a VM is created.
+
+ACL entries that grant domain 0 read access (device.ml, the PV frontend
+request path) are left alone: xenstored accepts them, and which domain
+is the backend is a separate change.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xenopsd/xc/device.ml            | 3 ++-
+ ocaml/xenopsd/xc/domain.ml            | 4 +++-
+ ocaml/xenopsd/xc/xenbus_utils.ml      | 6 ++++--
+ ocaml/xenopsd/xc/xenops_server_xen.ml | 7 +++++--
+ 4 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/ocaml/xenopsd/xc/device.ml b/ocaml/xenopsd/xc/device.ml
+index d84ffc58f..c128986f8 100644
+--- a/ocaml/xenopsd/xc/device.ml
++++ b/ocaml/xenopsd/xc/device.ml
+@@ -144,7 +144,8 @@ module Generic = struct
+                to leak one per PV .iso *)
+             t.Xst.mkdirperms frontend_rw_path
+               (Xenbus_utils.device_frontend device) ;
+-            t.Xst.mkdirperms frontend_ro_path (Xenbus_utils.rwperm_for_guest 0) ;
++            t.Xst.mkdirperms frontend_ro_path
++              (Xenbus_utils.rwperm_for_guest (Xenctrlext.control_domid ())) ;
+             t.Xst.mkdirperms backend_path (Xenbus_utils.device_backend device) ;
+             t.Xst.mkdirperms hotplug_path (Xenbus_utils.hotplug device) ;
+             t.Xst.writev frontend_rw_path
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index fbb91a774..bba7997ec 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -564,7 +564,9 @@ let make ~xc ~xs vm_info vcpus domain_config uuid final_uuid no_sharept
+     let vm_path = "/vm/" ^ Uuidx.to_string uuid in
+     let roperm = Xenbus_utils.roperm_for_guest domid in
+     let rwperm = Xenbus_utils.rwperm_for_guest domid in
+-    let zeroperm = Xenbus_utils.rwperm_for_guest 0 in
++    let zeroperm =
++      Xenbus_utils.rwperm_for_guest (Xenctrlext.control_domid ())
++    in
+     debug "VM = %s; creating xenstored tree: %s" (Uuidx.to_string uuid) dom_path ;
+     let create_time = Mtime.to_uint64_ns (Mtime_clock.now ()) in
+     Xs.transaction xs (fun t ->
+diff --git a/ocaml/xenopsd/xc/xenbus_utils.ml b/ocaml/xenopsd/xc/xenbus_utils.ml
+index 37ea93cb8..2e8cc4e70 100644
+--- a/ocaml/xenopsd/xc/xenbus_utils.ml
++++ b/ocaml/xenopsd/xc/xenbus_utils.ml
+@@ -78,9 +78,11 @@ let to_string_desc = function
+ let rwperm_for_guest domid =
+   Xs_protocol.ACL.{owner= domid; other= NONE; acl= []}
+ 
+-(** Dom0 can read/write this node and children, domU can only read children *)
++(** The control domain can read/write this node and children, domU can only
++    read children *)
+ let roperm_for_guest domid =
+-  Xs_protocol.ACL.{owner= 0; other= NONE; acl= [(domid, READ)]}
++  Xs_protocol.ACL.
++    {owner= Xenctrlext.control_domid (); other= NONE; acl= [(domid, READ)]}
+ 
+ open Device_common
+ 
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index a602313c1..46afde36c 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -1089,7 +1089,9 @@ module HOST = struct
+ 
+   let update_guest_agent_features features =
+     let root = "/guest_agent_features" in
+-    let perms = Xs_protocol.ACL.{owner= 0; other= READ; acl= []} in
++    let perms =
++      Xs_protocol.ACL.{owner= Xenctrlext.control_domid (); other= READ; acl= []}
++    in
+     with_xs (fun xs ->
+         Xs.transaction xs (fun t ->
+             t.Xst.rm root ;
+@@ -5608,7 +5610,8 @@ let init () =
+   with_xs (fun xs ->
+       xs.Xs.write xe_key xe_val ;
+       xs.Xs.setperms xe_key
+-        {Xs_protocol.ACL.owner= 0; other= Xs_protocol.ACL.READ; acl= []}
++        Xs_protocol.ACL.
++          {owner= Xenctrlext.control_domid (); other= READ; acl= []}
+   ) ;
+   Device.Backend.init () ;
+   Xenops_server.default_numa_affinity_policy :=
+-- 
+2.56.1
+

@@ -1,0 +1,194 @@
+From b92abfbb35d804636a192c96248187d23d4612d9 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Mon, 30 Nov 2026 20:49:40 +0100
+Subject: [PATCH] xenopsd, squeezed: find the control domain instead of
+ assuming domid 0
+
+On a Xen dom0less boot the control domain gets an allocated domid. On
+the SpacemiT K3 it is domid 1 and there is no domain 0, so xenopsd-xc
+dies at startup in check_domain0_uuid: domain_sethandle on domain 0
+raises Xenctrl.Error "3: No such process".
+
+Add Xenctrlext.control_domid, which asks Xen which domain has the
+control capability (Xenctrl.domain_get_capabilities, from the Xen
+tools tree) and falls back to 0. The value is cached: it cannot change
+while the host runs.
+
+Use it where xenopsd and squeezed start up and track domains:
+
+- check_domain0_uuid sets the UUID of the control domain and writes
+  /local/domain/<domid> and /vm/<uuid>/domains/<domid>, which
+  domid_of_uuid reads back.
+- this_domid falls back to the control domid instead of 0.
+- the xenstore watcher's unmanaged_domain no longer treats every
+  domid > 0 as a guest, or it would pick up the control domain.
+- squeezed's default (manage_domain_zero = false) filters out the
+  control domain rather than domid 0, and gives it no maxmem, as
+  before for dom0.
+
+On x86 the control domain is domain 0, so nothing changes there.
+This needs a Xenctrl with domain_get_capabilities (gounthar/xen MR 1).
+
+Other domid-0 assumptions (guest store/console domids, device backend
+paths, rrdd plugins, the xapi dom0 record) come in later commits.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/libs/xenctrl-ext/xenctrlext.ml  | 32 +++++++++++++++++++++++++++
+ ocaml/libs/xenctrl-ext/xenctrlext.mli |  5 +++++
+ ocaml/squeezed/src/dune               |  1 +
+ ocaml/squeezed/src/squeeze_xen.ml     |  5 +++--
+ ocaml/xenopsd/xc/xenops_server_xen.ml |  7 +++---
+ ocaml/xenopsd/xc/xenops_xc_main.ml    | 15 ++++++++-----
+ 6 files changed, 54 insertions(+), 11 deletions(-)
+
+diff --git a/ocaml/libs/xenctrl-ext/xenctrlext.ml b/ocaml/libs/xenctrl-ext/xenctrlext.ml
+index abdab1dbb..df4b00d18 100644
+--- a/ocaml/libs/xenctrl-ext/xenctrlext.ml
++++ b/ocaml/libs/xenctrl-ext/xenctrlext.ml
+@@ -176,3 +176,35 @@ module DomainNuma = struct
+       {optimised; nodes; memory}
+     with Failure _ -> default
+ end
++
++(* The control domain is domain 0 on a classic boot, but Xen dom0less
++   builds allocate the domid of their boot domains, so the control domain
++   can have another one. Ask Xen which domain has the control capability,
++   and fall back to 0 when it cannot say. The answer cannot change while
++   the host runs, so it is computed once; two threads racing on the
++   first call compute the same value. *)
++let control_domid =
++  let cached = ref None in
++  fun () ->
++    match !cached with
++    | Some domid ->
++        domid
++    | None ->
++        let domid =
++          try
++            let xc = Xenctrl.interface_open () in
++            let is_control (di : Xenctrl.domaininfo) =
++              try
++                List.mem Xenctrl.DOMCAP_CONTROL
++                  (Xenctrl.domain_get_capabilities xc di.Xenctrl.domid)
++              with _ -> false
++            in
++            match List.find_opt is_control (Xenctrl.domain_getinfolist xc 0) with
++            | Some di ->
++                di.Xenctrl.domid
++            | None ->
++                0
++          with _ -> 0
++        in
++        cached := Some domid ;
++        domid
+diff --git a/ocaml/libs/xenctrl-ext/xenctrlext.mli b/ocaml/libs/xenctrl-ext/xenctrlext.mli
+index 435631a84..258ee3139 100644
+--- a/ocaml/libs/xenctrl-ext/xenctrlext.mli
++++ b/ocaml/libs/xenctrl-ext/xenctrlext.mli
+@@ -20,6 +20,11 @@ external interface_open : unit -> handle = "stub_xenctrlext_interface_open"
+ 
+ val get_handle : unit -> handle
+ 
++val control_domid : unit -> domid
++(** The domid of the control domain, as reported by Xen: 0 on a classic
++    boot, possibly another id on a dom0less boot. Falls back to 0 if Xen
++    cannot tell. Computed once, then cached. *)
++
+ external domain_set_timer_mode : handle -> domid -> int -> unit
+   = "stub_xenctrlext_domain_set_timer_mode"
+ 
+diff --git a/ocaml/squeezed/src/dune b/ocaml/squeezed/src/dune
+index 4e9fe6430..3e4bdd5d3 100644
+--- a/ocaml/squeezed/src/dune
++++ b/ocaml/squeezed/src/dune
+@@ -13,6 +13,7 @@
+     threads.posix
+     unix
+     xenctrl
++    xenctrl_ext
+     xenstore
+     xenstore.unix
+     xenstore_transport
+diff --git a/ocaml/squeezed/src/squeeze_xen.ml b/ocaml/squeezed/src/squeeze_xen.ml
+index b4d9cc541..c1f166769 100644
+--- a/ocaml/squeezed/src/squeeze_xen.ml
++++ b/ocaml/squeezed/src/squeeze_xen.ml
+@@ -610,7 +610,8 @@ let make_host ~verbose ~xc =
+     if !Squeeze.manage_domain_zero then
+       domain_infolist
+     else
+-      List.filter (fun di -> di.Xenctrl.domid > 0) domain_infolist
++      let control_domid = Xenctrlext.control_domid () in
++      List.filter (fun di -> di.Xenctrl.domid <> control_domid) domain_infolist
+   in
+   let cnx = xc in
+   let domains =
+@@ -637,7 +638,7 @@ let make_host ~verbose ~xc =
+           in
+           (* dom0 is special for some reason *)
+           let memory_max_kib =
+-            if di.Xenctrl.domid = 0 then
++            if di.Xenctrl.domid = Xenctrlext.control_domid () then
+               0L
+             else
+               Domain.maxmem_of_dominfo di domain_type
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index 7fa0f5170..a602313c1 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -248,8 +248,8 @@ let safe_rm xs path =
+   try xs.Xs.rm path with _ -> ()
+ 
+ let this_domid ~xs =
+-  (* If we're in dom0 then no-one will have created the "domid" key. *)
+-  try int_of_string (xs.Xs.read "domid") with _ -> 0
++  (* If we're in dom0 then no-one may have created the "domid" key. *)
++  try int_of_string (xs.Xs.read "domid") with _ -> Xenctrlext.control_domid ()
+ 
+ let uuid_of_string x =
+   match Uuidx.of_string x with
+@@ -1326,7 +1326,8 @@ module Actions = struct
+       )
+       interesting_backend_keys
+ 
+-  let unmanaged_domain domid id = domid > 0 && not (DB.exists id)
++  let unmanaged_domain domid id =
++    domid <> Xenctrlext.control_domid () && not (DB.exists id)
+ 
+   let found_running_domain _domid id =
+     Updates.add (Dynamic.Vm id) internal_updates
+diff --git a/ocaml/xenopsd/xc/xenops_xc_main.ml b/ocaml/xenopsd/xc/xenops_xc_main.ml
+index 58a94917a..b434525e0 100644
+--- a/ocaml/xenopsd/xc/xenops_xc_main.ml
++++ b/ocaml/xenopsd/xc/xenops_xc_main.ml
+@@ -23,17 +23,20 @@ let check_domain0_uuid () =
+       uuid
+   in
+   Xenops_server.set_dom0_uuid uuid ;
+-  Xenctrl.domain_sethandle xc 0 uuid ;
++  (* The control domain is not always domain 0 (Xen dom0less) *)
++  let domid = Xenctrlext.control_domid () in
++  Xenctrl.domain_sethandle xc domid uuid ;
+   (* make the minimum entries for dom0 *)
++  let dom_path = Printf.sprintf "/local/domain/%d" domid in
+   let kvs =
+     [
+-      ("/local/domain/0/domid", "0")
+-    ; ("/local/domain/0/vm", "/vm/" ^ uuid)
+-    ; ("/local/domain/0/name", "Domain-0")
++      (dom_path ^ "/domid", string_of_int domid)
++    ; (dom_path ^ "/vm", "/vm/" ^ uuid)
++    ; (dom_path ^ "/name", "Domain-0")
+     ; (Printf.sprintf "/vm/%s/uuid" uuid, uuid)
+     ; (Printf.sprintf "/vm/%s/name" uuid, "Domain-0")
+-    ; (Printf.sprintf "/vm/%s/domains/0" uuid, "/local/domain/0")
+-    ; (Printf.sprintf "/vm/%s/domains/0/create-time" uuid, "0")
++    ; (Printf.sprintf "/vm/%s/domains/%d" uuid domid, dom_path)
++    ; (Printf.sprintf "/vm/%s/domains/%d/create-time" uuid domid, "0")
+     ]
+   in
+   let open Ezxenstore_core.Xenstore in
+-- 
+2.56.1
+

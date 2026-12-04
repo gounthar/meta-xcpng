@@ -1,25 +1,25 @@
-# riscv64 build of Xen and its tools from the RISC-V Xen tree (Baptiste
-# Le Duc's xapi/investigation branch plus the gounthar/xcpng-riscv64
-# patches), for meta-xcpng on AlmaLinux Kitten. Experimental.
+# riscv64 build of Xen and its tools from the RISC-V Xen tree, for
+# meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The x86 spec (xen.spec) builds stock Xen 4.21.2 with XCP-ng's patch
-# queue and the x86 HVM pieces (rombios, qemu-system-i386, OVMF, iPXE).
-# Stock 4.21.2 has no RISC-V code in libxenlight or libxenguest, and the
-# patch queue does not apply to this tree, so this spec builds the tree as
-# it is. Package names follow xen.spec, so that xapi's BuildRequires
-# (xen-devel, xen-dom0-libs-devel, xen-ocaml-devel) resolve.
+# The tree is gitlab.com/gounthar/xen branch k3/tools: olkur's
+# riscv-next-upstreaming, the K3 hardware-domain commits, XCP-ng's xen.spec
+# patch queue applied as commits, Baptiste Le Duc's RISC-V xenguest and
+# xenctrl work, and the build fixes the tools need on RISC-V. The queue is
+# already in the tarball, so this spec applies no patches. Package names
+# follow xen.spec, so that xapi's BuildRequires (xen-devel,
+# xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 8bed907f9c
+%global rev 83bc08b23d
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
-Version: 4.18.0
-Release: 0.riscv64.20261109.git%{rev}%{?dist}
+Version: 4.23.0
+Release: 0.riscv64.20261130.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
-URL:     https://gitlab.com/xen-project/people/baptleduc/xen
+URL:     https://gitlab.com/gounthar/xen
 Source0: xen-riscv64-%{rev}.tar.gz
 Source1: xen-riscv64.config
 # U-Boot legacy image header writer (mkimage is not in the build root)
@@ -50,6 +50,8 @@ BuildRequires: ocaml
 BuildRequires: ocaml-findlib
 BuildRequires: ocaml-compiler-libs
 BuildRequires: systemd-devel
+# libfsimage btrfs support (queue patch) scans devices with libblkid
+BuildRequires: libblkid-devel
 
 %description
 The Xen hypervisor and its dom0 tools, built for riscv64 from the RISC-V
@@ -188,6 +190,14 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Mon Nov 30 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261130.git83bc08b23d
+- Rebase on olkur riscv-next-upstreaming (Xen 4.23) with the K3
+  hardware-domain commits
+- Carry XCP-ng's xen.spec patch queue, as commits in the source tree
+- xenguest builds RISC-V guests and takes the event channel IRQ from
+  Xen's device tree node instead of a fixed 16
+- RISC-V in the xenctrl OCaml bindings
+
 * Mon Nov 09 2026 Bruno Verachten <gounthar@gmail.com> - 4.18.0-0.riscv64.20261109.git8bed907f9c
 - Clear sscratch at boot and on secondary hart entry: Xen no longer hangs
   on its first trap under UEFI firmware that leaves it non-zero

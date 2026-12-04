@@ -25,6 +25,7 @@
 # control domain, not domain 0, as local (Patch2009, Patch2010).
 # Round 22: NUMA node pages that the hypervisor cannot report (ENOSYS on
 # RISC-V) are no NUMA info, not an exception that ends VM.start cleanup (Patch2011).
+# Round 23: guests get the control domain as store and console domain (Patch2012).
 # Release orders rounds by the round number after the date, from round 14
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
@@ -89,7 +90,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.22.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.23.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -156,6 +157,8 @@ Patch2009: xen-control-domid-backends.patch
 Patch2010: xen-control-domid-rrdd.patch
 # riscv64: the hypervisor may not implement XEN_DOMCTL_numa_op (gounthar/xcpng-riscv64#252).
 Patch2011: xen-numa-domctl-optional.patch
+# xenstored/xenconsoled run in the control domain, not domain 0 (gounthar/xcpng-riscv64#255).
+Patch2012: xen-store-console-domid.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

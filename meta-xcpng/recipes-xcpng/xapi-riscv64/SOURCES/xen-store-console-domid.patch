@@ -1,0 +1,72 @@
+From 97b22a231c2bfdf7124a175952efc0f3af7caca5 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 1 Dec 2026 11:41:39 +0100
+Subject: [PATCH] xenopsd: give guests the control domain as store and console
+ domain
+
+xenstored and xenconsoled run in the control domain. xenopsd assumed
+that is domain 0: it passed -store_domid 0 and -console_domid 0 to
+xenguest, which seeds the guest grant table with grants for domain 0,
+and allocated the store and console event channels with remote domain
+0. When Xen starts the control domain dom0less with another domid
+(1 on the SpacemiT K3), xenstored cannot map the guest's store page
+("Bad flags (1) or dom (0); expected d1") and the introduce fails
+with Xs_protocol.Invalid.
+
+Use Xenctrlext.control_domid () for both. On a host where the control
+domain is domain 0 nothing changes.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xenopsd/xc/domain.ml            | 6 ++++--
+ ocaml/xenopsd/xc/xenops_server_xen.ml | 9 ++++++---
+ 2 files changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index 5cd04fb6b..fb378695d 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -1000,8 +1000,10 @@ let maybe_ca_140252_workaround ~xc ~vcpus domid =
+ 
+ (** create store and console channels *)
+ let create_channels ~xc uuid domid =
+-  let store = Xenctrl.evtchn_alloc_unbound xc domid 0 in
+-  let console = Xenctrl.evtchn_alloc_unbound xc domid 0 in
++  (* xenstored and xenconsoled bind these from the control domain *)
++  let control = Xenctrlext.control_domid () in
++  let store = Xenctrl.evtchn_alloc_unbound xc domid control in
++  let console = Xenctrl.evtchn_alloc_unbound xc domid control in
+   debug "VM = %s; domid = %d; store evtchn = %d; console evtchn = %d"
+     (Uuidx.to_string uuid) domid store console ;
+   (store, console)
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index 8b59f3036..53f881f89 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -42,9 +42,11 @@ let internal_error fmt =
+ (* libxl_internal.h:DISABLE_UDEV_PATH *)
+ let disable_udev_path = "libxl/disable_udev"
+ 
+-let store_domid = 0
++(* xenstored and xenconsoled run in the control domain, which is not domain 0
++   when Xen starts it dom0less (e.g. domid 1 on the SpacemiT K3). *)
++let store_domid () = Xenctrlext.control_domid ()
+ 
+-let console_domid = 0
++let console_domid () = Xenctrlext.control_domid ()
+ 
+ let _device_model = "device-model"
+ 
+@@ -2645,7 +2647,8 @@ module VM = struct
+               (make_build_info direct.kernel builder_spec_info, "")
+         in
+ 
+-        Domain.build task ~xc ~xs ~store_domid ~console_domid ~timeoffset
++        Domain.build task ~xc ~xs ~store_domid:(store_domid ())
++          ~console_domid:(console_domid ()) ~timeoffset
+           ~extras ~vgpus build_info
+           (choose_xenguest vm.Vm.platformdata)
+           domid force ;
+-- 
+2.56.1
+

@@ -1,0 +1,60 @@
+From 07fdd430be317d7f6899a6fdef24fc6af3efb086 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Mon, 30 Nov 2026 17:17:25 +0100
+Subject: [PATCH] xenopsd/xc: drop clock_frequency from the Arm domain config
+
+xen_arm_arch_domainconfig here mirrors Xenctrl.xen_arm_arch_domainconfig,
+so it must list exactly the fields of the original. The RISC-V Xen tree
+the K3 dom0 runs (83bc08b23d, Xen 4.23) carries
+
+  baaa185201 xen/arm: report clock_frequency via sysctl physinfo,
+             not createdomain (Julian Vetter)
+
+which removes clock_frequency from the OCaml binding, and xenopsd then
+fails to compile: "A field, clock_frequency, is missing in the original
+definition". Drop it from domain.ml, domain.mli and the ARM default in
+xenops_server_xen.ml. Upstream xen-api still has the field, because
+upstream Xen still does; this patch only fits Xen trees with baaa185201.
+---
+ ocaml/xenopsd/xc/domain.ml            | 1 -
+ ocaml/xenopsd/xc/domain.mli           | 1 -
+ ocaml/xenopsd/xc/xenops_server_xen.ml | 2 +-
+ 3 files changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index f1dfea6..fbb91a7 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -31,7 +31,6 @@ let with_lock = Xapi_stdext_threads.Threadext.Mutex.execute
+ type xen_arm_arch_domainconfig = Xenctrl.xen_arm_arch_domainconfig = {
+     gic_version: int
+   ; nr_spis: int
+-  ; clock_frequency: int32
+         (*; sve_vl: int*)
+         (*; tee_type: int*)
+ }
+diff --git a/ocaml/xenopsd/xc/domain.mli b/ocaml/xenopsd/xc/domain.mli
+index 6cf853c..14858ad 100644
+--- a/ocaml/xenopsd/xc/domain.mli
++++ b/ocaml/xenopsd/xc/domain.mli
+@@ -38,7 +38,6 @@ exception Could_not_read_file of string (* eg linux kernel/ initrd *)
+ type xen_arm_arch_domainconfig = {
+     (* Xenctrl.xen_arm_arch_domainconfig = *) gic_version: int
+   ; nr_spis: int
+-  ; clock_frequency: int32
+ }
+ 
+ type xen_riscv_arch_domainconfig = {
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index 6bfd007..7fa0f51 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -154,7 +154,7 @@ module VmExtra = struct
+     | HVM _ ->
+         X86 {emulation_flags= emulation_flags_all; misc_flags}
+     | ARM _ ->
+-        ARM {gic_version= 2; nr_spis= -1; clock_frequency= 0l}
++        ARM {gic_version= 2; nr_spis= -1}
+     | RISCV _ ->
+         RISCV {imsic_base_addr= 0L}
+ 

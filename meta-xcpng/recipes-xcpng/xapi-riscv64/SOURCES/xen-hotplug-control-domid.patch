@@ -1,0 +1,44 @@
+From 923424a47de99df2a52eacfb96b3f02d7d4783e4 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 1 Dec 2026 12:58:47 +0100
+Subject: [PATCH] xenopsd: run the block hotplug script as local for the
+ control domain
+
+run_hotplug_script passed an empty XENBUS_PREFIX, which tells the
+block script that the backend is local, only when the backend was
+domain 0. When Xen starts the control domain dom0less with another
+domid (1 on the SpacemiT K3), the prefix became /local/domain/1/, the
+script took its driver-domain branch and never wrote physical-device,
+so blkback negotiated the ring but never opened the disk and the
+guest waited for its devices forever.
+
+Compare with Xenctrlext.control_domid () instead. Relative xenstore
+paths in the control domain resolve to its own /local/domain/<id>, so
+the script's relative writes land in the right place.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xenopsd/xc/hotplug.ml | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/ocaml/xenopsd/xc/hotplug.ml b/ocaml/xenopsd/xc/hotplug.ml
+index 1eac8c8a7..b7edeed91 100644
+--- a/ocaml/xenopsd/xc/hotplug.ml
++++ b/ocaml/xenopsd/xc/hotplug.ml
+@@ -311,9 +311,12 @@ let run_hotplug_script device args =
+         failwith
+           (Printf.sprintf "don't know how to run a hotplug script for: %s" kind)
+   in
++  (* An empty prefix tells the script the backend is local (it then writes
++     physical-device itself). That is the control domain, which is not
++     domain 0 when Xen starts it dom0less (e.g. domid 1 on the SpacemiT K3). *)
+   let backend_prefix =
+     match device.backend.domid with
+-    | 0 ->
++    | id when id = Xenctrlext.control_domid () ->
+         ""
+     | id ->
+         Printf.sprintf "/local/domain/%d/" id
+-- 
+2.56.1
+

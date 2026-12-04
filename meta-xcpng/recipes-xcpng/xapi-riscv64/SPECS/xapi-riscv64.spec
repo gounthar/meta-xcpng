@@ -28,6 +28,8 @@
 # Round 23: guests get the control domain as store and console domain (Patch2012).
 # Round 24: the block hotplug script runs as local in the control domain, so
 # it writes physical-device and blkback connects (Patch2013).
+# Round 25: no patch change; relinks xenopsd against the xen 9b98333111 OCaml
+# stubs (P2M pool size rounded up, gounthar/xcpng-riscv64#259).
 # Release orders rounds by the round number after the date, from round 14
 # on. The date stays frozen at 20261006: dropping it would sort round 14
 # below round 13 (rpm compares 14 with 20261006), and a hand-set date that
@@ -92,7 +94,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.24.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.25.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org

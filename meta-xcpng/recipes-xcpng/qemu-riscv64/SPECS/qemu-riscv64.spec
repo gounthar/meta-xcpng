@@ -27,7 +27,7 @@ Version: 10.1.0
 # riscv64: the date orders rebuilds; 20261130 = rebuilt against Xen 4.23
 # (xen-riscv64 83bc08b23d, libxenctrl.so.4.23). The +bN suffix alone is not
 # enough: it counts per build tree and restarted at +b0 on a new host.
-Release: %{?xsrel}.2.riscv64.20261130%{?dist}
+Release: %{?xsrel}.3.riscv64.20261205%{?dist}
 ExclusiveArch: riscv64
 License: GPL
 # Requires: xcp-clipboardd (not built for riscv64; only HVM VNC uses it)
@@ -112,6 +112,7 @@ Patch1002: xen-legacy-backend-hotpluggable.patch
 Patch1003: xenpv-placeholder-console.patch
 Patch1004: xen-riscv64-host.patch
 Patch1005: xen-riscv64-interface.patch
+Patch1006: xen-legacy-backend-own-domid.patch
 
 BuildRequires: python3-devel
 BuildRequires: libaio-devel

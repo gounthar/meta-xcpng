@@ -36,6 +36,8 @@
 # does not move lets the git id decide. Bump the round number every round.
 # Round 26: Patch2014, xe vif-create mac=random draws six bytes again
 # (upstream xen-api#7294, gounthar/xcpng-riscv64#271).
+# Round 27: Patch2015-2020, upstream security fixes for XSA-529 and part of
+# XSA-530 (xen-api#7393; gounthar/xcpng-riscv64-stack#177).
 # Round 16: source unchanged (245b33a319); xcp-networkd requires dhcp-client
 # again, now built by the dhcp-src recipe (xcpng-riscv64 #61). Round 15
 # rebuilt round 14 unchanged and was not published.
@@ -96,7 +98,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.26.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.27.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -170,6 +172,15 @@ Patch2013: xen-hotplug-control-domid.patch
 # xe vif-create mac=random repeated one random byte; upstream xapi-project/xen-api#7294
 # (gounthar/xcpng-riscv64#271).
 Patch2014: xapi-vif-random-mac.patch
+# Security fixes from upstream xapi-project/xen-api#7393 (XSA-529 and the
+# CA-430074/5/7 and CA-430810 parts of XSA-530), cherry-picked in upstream
+# order; CA-430073 is not carried (gounthar/xcpng-riscv64-stack#177).
+Patch2015: xapi-CA-430076-pool-secret-compare.patch
+Patch2016: xapi-CA-430074-network-create-rbac.patch
+Patch2017: xapi-CA-430074-import-network-bridge.patch
+Patch2018: xapi-CA-430075-put-messages-traversal.patch
+Patch2019: xapi-CA-430077-task-ownership.patch
+Patch2020: xapi-CA-430810-repository-proxy-url.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

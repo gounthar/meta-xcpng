@@ -9,14 +9,14 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev a9d2047c8e
+%global rev 4299236f97
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261204.1.git%{rev}%{?dist}
+Release: 0.riscv64.20261205.1.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -190,6 +190,12 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Sat Dec 05 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261205.1.git4299236f97
+- xen-init-dom0 writes /tool/xenstored/domid and /tool/xenconsoled/domid
+  when the control domain is not domain 0, so xl create on a dom0less
+  host (the K3, control domain 1) gives the guest console and xenstore
+  pages to the right domain (gounthar/xcpng-riscv64-stack#245)
+
 * Fri Dec 04 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261204.1.gita9d2047c8e
 - xenguest copies the guest "riscv,isa" from the toolstack domain's cpu
   node instead of a fixed rv64imafdc_ssaia, so XAPI guests get V and the

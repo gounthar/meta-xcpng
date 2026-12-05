@@ -9,14 +9,14 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 4299236f97
+%global rev c25fc963fa
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261205.1.git%{rev}%{?dist}
+Release: 0.riscv64.20261205.2.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -190,6 +190,12 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Sat Dec 05 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261205.2.gitc25fc963fa
+- libxl gives guest xenstore nodes to the toolstack's own domain instead
+  of domain 0, so xl create on a dom0less host no longer logs "xenstore
+  set permissions failed" and the guest can read its cpu nodes
+  (gounthar/xcpng-riscv64-stack#251)
+
 * Sat Dec 05 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261205.1.git4299236f97
 - xen-init-dom0 writes /tool/xenstored/domid and /tool/xenconsoled/domid
   when the control domain is not domain 0, so xl create on a dom0less

@@ -5,7 +5,7 @@
 %global rev 0779b92fda0c03ef42496b368a41ffb6ff057d4b
 Name:           xcp-featured
 Version:        1.1.8
-Release:        6.riscv64.git0779b92fda%{?dist}
+Release:        7.riscv64.git0779b92fda%{?dist}
 Summary:        XCP-ng feature daemon
 Group:          System/Hypervisor
 License:        ISC
@@ -50,6 +50,9 @@ ln -s /opt/xensource/libexec/xcp-featured %{buildroot}/opt/xensource/libexec/v6d
 %{_unitdir}/v6d.service
 
 %changelog
+* Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 1.1.8-7
+- Bump the release: round 26 rebuilt this package without one, so dnf kept round 25's binary
+
 * Fri Feb 20 2026 Philippe Coval <philippe.coval@vates.tech> - 1.1.8-6
 - Rebuild with XAPI 26.1.3-1.2 (with openssl-3)
 

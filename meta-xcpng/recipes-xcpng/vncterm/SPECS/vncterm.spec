@@ -10,7 +10,7 @@
 Summary: vncterm tty to vnc utility
 Name: vncterm
 Version: 10.2.2
-Release: 4%{?xsrel}%{?dist}
+Release: 5%{?xsrel}%{?dist}
 License: GPL
 Group: System/Hypervisor
 Source0: vncterm-10.2.2.tar.gz
@@ -85,6 +85,9 @@ grep -xq 'pts/0' /etc/securetty || echo 'pts/0' >>/etc/securetty
 %{?_cov_results_package}
 
 %changelog
+* Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 10.2.2-5
+- Bump the release: round 26 rebuilt this package without one, so dnf kept round 25's binary
+
 * Sun Oct 04 2026 Bruno Verachten <gounthar@gmail.com> - 10.2.2-4
 - Draw a stand-in for characters the console font lacks (xentop-ng frames and bars)
 

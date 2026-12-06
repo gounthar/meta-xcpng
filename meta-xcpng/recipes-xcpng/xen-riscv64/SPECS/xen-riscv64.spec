@@ -9,14 +9,14 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev c25fc963fa
+%global rev fffc9a256c
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261205.2.git%{rev}%{?dist}
+Release: 0.riscv64.20261206.1.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -190,6 +190,14 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.1.gitfffc9a256c
+- libxl defaults an unnamed device backend to the toolstack's own domain
+  instead of domain 0, and compares backends with that domid when it
+  decides whether a backend is local, so a phy: disk works under xl on a
+  dom0less host (gounthar/xcpng-riscv64-stack#251)
+- toolstack guests get riscv,cbom-block-size in their cpu nodes
+  (gounthar/xcpng-riscv64-stack#330)
+
 * Sat Dec 05 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261205.2.gitc25fc963fa
 - libxl gives guest xenstore nodes to the toolstack's own domain instead
   of domain 0, so xl create on a dom0less host no longer logs "xenstore

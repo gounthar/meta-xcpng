@@ -32,6 +32,10 @@ PREFERRED_PROVIDER_rpm/xen-hypervisor = "xen-riscv64"
 PREFERRED_PROVIDER_rpm/xxhash = "xxhash-src"
 PREFERRED_PROVIDER_rpm/xxhash-libs = "xxhash-src"
 PREFERRED_PROVIDER_rpm/xxhash-devel = "xxhash-src"
+# riscv64: jemalloc from our in-tree jemalloc-src (EPEL has no riscv64);
+# xapi.service preloads /usr/lib64/libjemalloc.so.2
+PREFERRED_PROVIDER_rpm/jemalloc = "jemalloc-src"
+PREFERRED_PROVIDER_rpm/jemalloc-devel = "jemalloc-src"
 PREFERRED_PROVIDER_rpm/xen-tools = "xen-riscv64"
 # riscv64 experiment: hide the stock xen recipe (x86-only spec); xen-riscv64 provides the same package names.
 # Without this, runtime names like xen-tools resolve to the higher-versioned stock xen, which pulls edk2/qemu/ipxe.

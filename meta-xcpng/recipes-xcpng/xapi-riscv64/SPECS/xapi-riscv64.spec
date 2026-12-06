@@ -99,7 +99,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.27.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.28.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -188,6 +188,20 @@ Patch2019: xapi-CA-430074-import-network-bridge.patch
 Patch2020: xapi-CA-430075-put-messages-traversal.patch
 Patch2021: xapi-CA-430077-task-ownership.patch
 Patch2022: xapi-CA-430810-repository-proxy-url.patch
+# The rest of XSA-489, XSA-498 and XSA-530 from upstream master, in upstream
+# date order (gounthar/xcpng-riscv64-stack#177). The is_system_domain and
+# storage_driver_domain removals route storage through
+# Helpers.get_domain_zero, which finds the control domain through the
+# inventory UUID and VM.is_control_domain, not a literal domid, so the K3's
+# domid-1 control domain keeps working. XSA-498 touches only the C# and
+# PowerShell sources shipped in xapi-sdk; two context-only conflicts were
+# resolved by hand (this base predates CP-312304's DefaultUserAgent).
+Patch2023: xapi-XSA-489-drop-is-system-domain.patch
+Patch2024: xapi-XSA-489-drop-vbd-backend-local.patch
+Patch2025: xapi-XSA-489-drop-storage-driver-domain.patch
+Patch2026: xapi-XSA-489-vm-platform-rbac.patch
+Patch2027: xapi-XSA-498-sdk-certificate-validation.patch
+Patch2028: xapi-XSA-530-vm-create-ha-appliance-rbac.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc

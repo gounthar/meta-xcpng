@@ -9,14 +9,14 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev fffc9a256c
+%global rev 339f50689e
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261206.1.git%{rev}%{?dist}
+Release: 0.riscv64.20261206.2.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -190,6 +190,12 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.2.git339f50689e
+- libxl creates, watches and removes a local QEMU's device-model node
+  under the toolstack's own domain, where QEMU now writes its state,
+  instead of domain 0; xl guests with a device model no longer time out
+  at start on a dom0less host (gounthar/xcpng-riscv64-stack#340)
+
 * Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.1.gitfffc9a256c
 - libxl defaults an unnamed device backend to the toolstack's own domain
   instead of domain 0, and compares backends with that domid when it

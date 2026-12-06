@@ -1,0 +1,93 @@
+From 61821958063d68e8bb872a19ba0b86a477a94c83 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Wed, 2 Dec 2026 11:38:25 +0100
+Subject: [PATCH] riscv/xen: clear sip bits with a plain write, not csrrc
+
+On the SpacemiT K3, a csrrc or csrrs on the guest's sip (VS-mode, under
+Xen) also clears the other writable pending bits. A guest test module,
+interrupts off, 1000 rounds per case, with SSIP set first:
+
+  csrc sip, BIT(23) / BIT(13) / BIT(9) / BIT(5) / 0   SSIP lost 1000
+  csrs sip, BIT(23)                                    SSIP lost 1000
+  csrw sip, (csrr sip)                                 SSIP lost 0
+  csrc sip, SSIP with BIT(23) set                      BIT(23) lost 1000
+
+Xen does not trap or emulate these accesses (its virtual-instruction
+handler only emulates wfi), so this is the hart's behaviour. It is not
+checked on other implementations.
+
+The two clears in the guest's interrupt path race each other with it.
+The upcall handler's csr_clear(CSR_IP, BIT(23)) from the previous commit
+drops an IPI that arrived together with the upcall. ftrace with kprobes
+on a 2-vCPU guest shows CPU0 calling sbi_send_ipi(), CPU1 waking 14 us
+later, taking only the upcall and going back to idle. The ipi-mux bit
+stays set, so every later IPI to CPU1 coalesces into it, and the queued
+wakeup waits for CPU1's next timer, up to about a second. Going the
+other way, sbi_ipi_handle()'s csr_clear(CSR_IP, IE_SIE) drops a pending
+upcall.
+
+Clear both with a read followed by a csrw of the value without the bit.
+While the guest runs, only Xen changes these bits, on its way back from
+a trap, so the remaining window is a trap between the csrr and the
+csrw: one instruction, against every coincident pair today.
+
+Measured with a xenstore round-trip probe (raw XS_READ on
+/dev/xen/xenbus from CPU0, xenbus thread pinned to idle CPU1), same
+K3, same Xen build, one guest boot each:
+
+            requests  over 100 ms  mean     max
+  before    1500      8            4.05 ms  0.950 s
+  after     9500      0            0.18 ms  0.010 s
+
+Alternatives considered. Not clearing the upcall bit brings back the
+interrupt storm the previous commit fixed. Clearing through an SBI call
+would trap on every interrupt. On a hart where csrrc works, the plain
+write trades an atomic clear for the one-instruction window above; an
+errata alternative keyed on the vendor would avoid that, and is the
+better shape for upstream. These two sites are the only sip writes in
+the guest's interrupt paths (arch/riscv, drivers/xen, irq-riscv-intc).
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/kernel/sbi-ipi.c | 7 ++++++-
+ arch/riscv/xen/enlighten.c  | 5 +++--
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/arch/riscv/kernel/sbi-ipi.c b/arch/riscv/kernel/sbi-ipi.c
+index 0cc5559c08d8..d672e86da119 100644
+--- a/arch/riscv/kernel/sbi-ipi.c
++++ b/arch/riscv/kernel/sbi-ipi.c
+@@ -24,7 +24,12 @@ static void sbi_ipi_handle(struct irq_desc *desc)
+ 
+ 	chained_irq_enter(chip, desc);
+ 
+-	csr_clear(CSR_IP, IE_SIE);
++	/*
++	 * Not csr_clear(): on the SpacemiT K3 under Xen, a csrrc on the
++	 * guest's sip also clears the other pending writable bits, here
++	 * the Xen event channel upcall. A plain read and write keeps them.
++	 */
++	csr_write(CSR_IP, csr_read(CSR_IP) & ~IE_SIE);
+ 	ipi_mux_process();
+ 
+ 	chained_irq_exit(chip, desc);
+diff --git a/arch/riscv/xen/enlighten.c b/arch/riscv/xen/enlighten.c
+index 61533b1405b6..6ab8e39f30b0 100644
+--- a/arch/riscv/xen/enlighten.c
++++ b/arch/riscv/xen/enlighten.c
+@@ -157,9 +157,10 @@ static irqreturn_t xen_riscv_callback(int irq, void *arg)
+ 	 * "Interrupt filtering and virtual interrupts for VS level"): clear it
+ 	 * here, without a trap. Clear it before the scan: an event that
+ 	 * arrives during the scan is either picked up by it or raises the bit
+-	 * again.
++	 * again. Read and write rather than csr_clear(): on the SpacemiT K3 a
++	 * csrrc on sip also clears a pending SSIP, which loses an IPI.
+ 	 */
+-	csr_clear(CSR_IP, xen_events_ip_bit);
++	csr_write(CSR_IP, csr_read(CSR_IP) & ~xen_events_ip_bit);
+ 	xen_evtchn_do_upcall();
+ 	return IRQ_HANDLED;
+ }
+-- 
+2.56.1
+

@@ -122,6 +122,7 @@ export PYTHON=%{__python3}
            --disable-stubdom \
            --disable-docs \
            --disable-qemu-traditional \
+           --with-system-qemu=%{_libdir}/xen/bin/qemu-system-i386 \
            --with-system-ipxe=%{_datadir}/ipxe/ipxe.bin \
            --with-system-ovmf=%{_datadir}/edk2/OVMF.fd \
            IASL=%{_bindir}/iasl
@@ -193,8 +194,12 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 * Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.2.git339f50689e
 - libxl creates, watches and removes a local QEMU's device-model node
   under the toolstack's own domain, where QEMU now writes its state,
-  instead of domain 0; xl guests with a device model no longer time out
-  at start on a dom0less host (gounthar/xcpng-riscv64-stack#340)
+  instead of domain 0, so xl no longer waits on a node QEMU never writes
+  on a dom0less host (part of gounthar/xcpng-riscv64-stack#340)
+- configure --with-system-qemu pointing at the qemu-riscv64 package's
+  %{_libdir}/xen/bin/qemu-system-i386, as XCP-ng's x86 xen.spec does;
+  without it libxl looked for the device model under /usr/local
+  (gounthar/xcpng-riscv64-stack#340)
 
 * Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.1.gitfffc9a256c
 - libxl defaults an unnamed device backend to the toolstack's own domain

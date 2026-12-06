@@ -22,12 +22,14 @@
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
-Release: %{krel}.1%{?dist}
+Release: %{krel}.2%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
 URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
 Source0: linux-xen-riscv64-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64.config
+# gounthar/linux-xen-riscv 61821958063d (fix/riscv-k3-sip-rmw)
+Patch0:  0001-riscv-xen-clear-sip-bits-with-a-plain-write.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -55,6 +57,7 @@ not for production.
 
 %prep
 %setup -q -n linux-xen-riscv64-%{rev}
+%patch -P 0 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -88,6 +91,13 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 /lib/modules/%{uname}
 
 %changelog
+* Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.2
+- Clear sip bits with a read and a plain write instead of csrrc. On the
+  SpacemiT K3 and V100 harts, csrrc/csrrs on a guest's sip also clears
+  the other pending bits, so an IPI arriving with a Xen upcall was lost
+  and the vCPU slept until its next timer (guest stalls, slow xenbus,
+  hung clean shutdowns: gounthar/xcpng-riscv64-stack#290)
+
 * Sun Oct 11 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.1
 - Ship /boot/vmlinuz-xcpng, a stable name for the U-Boot boot script
 

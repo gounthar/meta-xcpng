@@ -1,0 +1,105 @@
+From c3028c13f62f208093b5f3ef0f96ffb59e33d659 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sat, 5 Dec 2026 23:26:45 +0100
+Subject: [PATCH] xen: put legacy PV backends in QEMU's own domain, not domain
+ 0
+
+xen_config_dev_dirs() writes the vfb/vkbd backend under
+/local/domain/0/backend/<type>/<domid>/<vdev>, gives the frontend
+backend-id 0, and xenstore_mkdir() makes domain 0 the owner of each
+directory. The legacy backend code, though, scans backend/<type>/<domid>
+relative to the domain QEMU runs in. On a classic host both are domain
+0. When the control domain has another domid (on our riscv64 hosts the
+hardware domain is domid 1 and there is no domain 0), QEMU writes the
+nodes under domain 0, watches its own domain, never sees them, and the
+guest's framebuffer and keyboard stay in Initialising.
+
+Read QEMU's own domid once from the relative "domid" node, as xen-bus
+already does for its backend_id, and use it for the backend path, the
+frontend's backend-id and the directory owner. When the node is
+missing the value is 0, so a classic dom0 is unchanged.
+
+Seen with xenopsd's PV QEMU (-machine xenpv -vga xenfb) for a guest
+with platform:vfb=true on a host whose hardware domain is domid 1: the
+nodes landed under /local/domain/0 and the console never connected.
+Moving them by hand to /local/domain/1, with backend-id 1, made it work,
+which is what this does. The patched QEMU itself has not run yet.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ hw/xen/xen_devconfig.c              |  4 ++--
+ hw/xen/xen_pvdev.c                  | 24 +++++++++++++++++++++++-
+ include/hw/xen/xen-legacy-backend.h |  1 +
+ 3 files changed, 26 insertions(+), 3 deletions(-)
+
+diff --git a/hw/xen/xen_devconfig.c b/hw/xen/xen_devconfig.c
+index 5698cc7..1f3333b 100644
+--- a/hw/xen/xen_devconfig.c
++++ b/hw/xen/xen_devconfig.c
+@@ -15,7 +15,7 @@ static int xen_config_dev_dirs(const char *ftype, const char *btype, int vdev,
+     snprintf(fe, len, "%s/device/%s/%d", dom, ftype, vdev);
+     free(dom);
+ 
+-    dom = qemu_xen_xs_get_domain_path(xenstore, 0);
++    dom = qemu_xen_xs_get_domain_path(xenstore, xen_backend_domid());
+     snprintf(be, len, "%s/backend/%s/%d/%d", dom, btype, xen_domid, vdev);
+     free(dom);
+ 
+@@ -31,7 +31,7 @@ static int xen_config_dev_all(char *fe, char *be)
+         xenstore_write_str(fe, "protocol", xen_protocol);
+ 
+     xenstore_write_int(fe, "state",           XenbusStateInitialising);
+-    xenstore_write_int(fe, "backend-id",      0);
++    xenstore_write_int(fe, "backend-id",      xen_backend_domid());
+     xenstore_write_str(fe, "backend",         be);
+ 
+     /* backend */
+diff --git a/hw/xen/xen_pvdev.c b/hw/xen/xen_pvdev.c
+index fe95b62..428133f 100644
+--- a/hw/xen/xen_pvdev.c
++++ b/hw/xen/xen_pvdev.c
+@@ -59,9 +59,31 @@ void xen_config_cleanup(void)
+     }
+ }
+ 
++/*
++ * The domain this QEMU runs in, which is where its legacy backends live.
++ * It is domain 0 on a classic host, but not when the control domain has
++ * another domid (dom0less boots, or a hardware domain without a domain 0).
++ * Read once from the "domid" node of our own domain path, as xen-bus does
++ * for its backend_id; assume domain 0 when the node is missing.
++ */
++unsigned int xen_backend_domid(void)
++{
++    static int domid = -1;
++
++    if (domid < 0) {
++        char *val = qemu_xen_xs_read(xenstore, 0, "domid", NULL);
++        unsigned int d;
++
++        domid = (val && sscanf(val, "%u", &d) == 1) ? d : 0;
++        free(val);
++    }
++    return domid;
++}
++
+ int xenstore_mkdir(char *path, int p)
+ {
+-    if (!qemu_xen_xs_create(xenstore, 0, 0, xen_domid, p, path)) {
++    if (!qemu_xen_xs_create(xenstore, 0, xen_backend_domid(), xen_domid, p,
++                            path)) {
+         xen_pv_printf(NULL, 0, "xs_mkdir %s: failed\n", path);
+         return -1;
+     }
+diff --git a/include/hw/xen/xen-legacy-backend.h b/include/hw/xen/xen-legacy-backend.h
+index 2d0cbfe..48f25bd 100644
+--- a/include/hw/xen/xen-legacy-backend.h
++++ b/include/hw/xen/xen-legacy-backend.h
+@@ -19,6 +19,7 @@ extern const char *xen_protocol;
+ extern DeviceState *xen_sysdev;
+ extern BusState *xen_sysbus;
+ 
++unsigned int xen_backend_domid(void);
+ int xenstore_mkdir(char *path, int p);
+ int xenstore_write_be_str(struct XenLegacyDevice *xendev, const char *node,
+                           const char *val);

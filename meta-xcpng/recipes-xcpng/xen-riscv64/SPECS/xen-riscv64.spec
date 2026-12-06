@@ -192,7 +192,7 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
-* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.3.gitcd9a25c553
+* Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.3.gitcd9a25c553
 - Rebase on merge/k3-next 4d8f4fb8e9: the hypervisor gains the K3 fixes
   that branch carries, among them the lazy remote fence.i
 - Tools unchanged except init-dom0less, which RISC-V does not build

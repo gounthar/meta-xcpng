@@ -1,22 +1,23 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch k3/tools: olkur's
-# riscv-next-upstreaming, the K3 hardware-domain commits, XCP-ng's xen.spec
-# patch queue applied as commits, Baptiste Le Duc's RISC-V xenguest and
-# xenctrl work, and the build fixes the tools need on RISC-V. The queue is
+# The tree is gitlab.com/gounthar/xen branch k3/tools-r27: merge/k3-next
+# (olkur's riscv-next-upstreaming plus the K3 hypervisor fixes), with on
+# top XCP-ng's xen.spec patch queue applied as commits, Baptiste Le Duc's
+# RISC-V xenguest and xenctrl work, and the build fixes the tools need on
+# RISC-V. The queue is
 # already in the tarball, so this spec applies no patches. Package names
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 339f50689e
+%global rev cd9a25c553
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261206.2.git%{rev}%{?dist}
+Release: 0.riscv64.20261206.3.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -191,6 +192,11 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.3.gitcd9a25c553
+- Rebase on merge/k3-next 4d8f4fb8e9: the hypervisor gains the K3 fixes
+  that branch carries, among them the lazy remote fence.i
+- Tools unchanged except init-dom0less, which RISC-V does not build
+
 * Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.2.git339f50689e
 - libxl creates, watches and removes a local QEMU's device-model node
   under the toolstack's own domain, where QEMU now writes its state,

@@ -1,25 +1,26 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch k3/tools-r30: d91a8641cd
+# The tree is gitlab.com/gounthar/xen branch k3/tools-r32: d91a8641cd
 # (olkur's riscv-next-upstreaming plus the K3 hypervisor fixes), with on
 # top XCP-ng's xen.spec patch queue applied as commits, Baptiste Le Duc's
 # RISC-V xenguest and xenctrl work, and the build fixes the tools need on
 # RISC-V, then the V100 hardware-domain commits (PCI host bridges, MSIs
-# and the grant table for a direct-mapped hwdom from the host DT). The
+# and the grant table for a direct-mapped hwdom from the host DT), and
+# the commit that pins a direct-mapped domain's vCPUs at creation. The
 # queue is
 # already in the tarball, so this spec applies no patches. Package names
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 434d236014
+%global rev 080cf848a3
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261207.3.git%{rev}%{?dist}
+Release: 0.riscv64.20261207.4.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -198,6 +199,13 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.4.git080cf848a3
+- Pin a direct-mapped domain's vCPUs at creation (k3/tools-r32 =
+  434d236014 plus that commit). Without dom0_vcpus_pin on the command
+  line, the scheduler moved the K3 hardware domain's vCPU 0 to another
+  CPU, the IMSIC code refused it ("a direct-mapped domain needs vCPU N
+  on CPU N") and the hardware domain crashed. Touches xen/ only.
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.3.git434d236014
 - Replace the hypervisor config with the one the K3 and V100 hardware
   domains boot with (riscv64_defconfig plus DEBUG, GRANT_TABLE and

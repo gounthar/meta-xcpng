@@ -14,7 +14,6 @@ No behaviour change on the V100: every device there is DMA-coherent,
 so the function returns false before the comparison matters. Built
 (mm.o, cross); not booted.
 
-Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
  arch/riscv/xen/mm.c | 4 ++--

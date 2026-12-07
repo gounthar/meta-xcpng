@@ -10,7 +10,7 @@
 Summary: vncterm tty to vnc utility
 Name: vncterm
 Version: 10.2.2
-Release: 7%{?xsrel}%{?dist}
+Release: 8%{?xsrel}%{?dist}
 License: GPL
 Group: System/Hypervisor
 Source0: vncterm-10.2.2.tar.gz
@@ -85,6 +85,10 @@ grep -xq 'pts/0' /etc/securetty || echo 'pts/0' >>/etc/securetty
 %{?_cov_results_package}
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 10.2.2-8
+- Bump the release: round 31 rebuilds this package against the Xen
+  package with the new hypervisor config
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 10.2.2-7
 - Bump the release: round 30 rebuilds this package against Xen 434d236014
 

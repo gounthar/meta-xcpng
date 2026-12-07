@@ -1,23 +1,25 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch k3/tools-r28: d91a8641cd
+# The tree is gitlab.com/gounthar/xen branch k3/tools-r30: d91a8641cd
 # (olkur's riscv-next-upstreaming plus the K3 hypervisor fixes), with on
 # top XCP-ng's xen.spec patch queue applied as commits, Baptiste Le Duc's
 # RISC-V xenguest and xenctrl work, and the build fixes the tools need on
-# RISC-V. The queue is
+# RISC-V, then the V100 hardware-domain commits (PCI host bridges, MSIs
+# and the grant table for a direct-mapped hwdom from the host DT). The
+# queue is
 # already in the tarball, so this spec applies no patches. Package names
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev c14f93aa8d
+%global rev 434d236014
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261207.1.git%{rev}%{?dist}
+Release: 0.riscv64.20261207.2.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -153,6 +155,9 @@ install -D -m 644 xen/build-rv64/xen %{buildroot}/boot/xen-%{version}-%{release}
 python3 %{SOURCE2} --noload -n "Xen %{version} %{rev}" \
     xen/build-rv64/xen %{buildroot}/boot/xen-%{version}-%{release}.uimg
 ln -s xen-%{version}-%{release}.uimg %{buildroot}/boot/xen.uimg
+# Stable name for the flat image too: an EFI loader that takes the flat
+# binary (the V100's) names /boot/xen and keeps working across upgrades.
+ln -s xen-%{version}-%{release} %{buildroot}/boot/xen
 # As xen.spec does (%exclude): do not ship Xen's own OCaml xenstore and
 # xenbus libraries. They shadow the xs-opam xenstore that xapi builds
 # against (dune: Library "xenstore.unix" not found). oxenstored is a
@@ -181,6 +186,7 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 /boot/xen-%{version}-%{release}
 /boot/xen-%{version}-%{release}.uimg
 /boot/xen.uimg
+/boot/xen
 
 %files devel -f %{_builddir}/devel.files
 %files dom0-libs -f %{_builddir}/dom0-libs.files
@@ -192,6 +198,14 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.2.git434d236014
+- Add the six V100 hardware-domain commits: PCI host bridges and PCI
+  MSIs for a direct-mapped hardware domain built from the host DT, its
+  grant table on Xen's text, dom0_vcpus_pin when the hardware domain is
+  not dom0, ns16550 reg-offset, and nothing mapped behind a bridge kept
+  with xen,passthrough. Hypervisor only, the tools are unchanged
+- Ship /boot/xen, a stable symlink to the flat hypervisor image
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.1.gitc14f93aa8d
 - Rebase on d91a8641cd, 14 K3 hypervisor commits past
   4d8f4fb8e9: vSBI HSM HART_STOP, HART_STATUS and HART_SUSPEND,

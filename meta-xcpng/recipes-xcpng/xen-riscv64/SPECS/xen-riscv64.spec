@@ -10,7 +10,7 @@
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 78ced164b3
+%global rev c14f93aa8d
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
@@ -192,12 +192,13 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
-* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.1.git78ced164b3
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.1.gitc14f93aa8d
 - Rebase on d91a8641cd, 14 K3 hypervisor commits past
   4d8f4fb8e9: vSBI HSM HART_STOP, HART_STATUS and HART_SUSPEND,
   vcpu_show_execution_state(), map_mmio_regions(), RAM counted in
   total_pages, and Smaia/Smstateen hidden from guests
-- Tools unchanged
+- libxl and xenguest copy riscv,cboz-block-size into toolstack guests'
+  cpu nodes, as they already did for Zicbom
 
 * Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261206.3.gitcd9a25c553
 - Rebase on merge/k3-next 4d8f4fb8e9: the hypervisor gains the K3 fixes

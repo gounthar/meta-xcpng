@@ -7,10 +7,12 @@
 # kernel-xcpng (4.19, x86) does not apply here, and Kitten's own 6.12
 # kernel has no Xen support at all (no CONFIG_XEN in its config). The
 # config is the one the lab dom0 kernel was built with (Xen backends,
-# bridge and the root disk drivers built in, so no initramfs), with two
+# bridge and the root disk drivers built in, so no initramfs), with three
 # changes: no debug info (it only feeds debuginfo, which this spec does
-# not package, and makes every object larger to build under emulation)
-# and a fixed LOCALVERSION.
+# not package, and makes every object larger to build under emulation),
+# a fixed LOCALVERSION, and the Xen keyboard frontend built in (the lab
+# config has the whole misc input menu off, so guests on this kernel
+# never connected vkbd).
 #
 # Xen loads this kernel as the dom0 module: install it where the boot
 # setup can find it. No kernel-install and no initramfs. Experimental.
@@ -22,7 +24,7 @@
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
-Release: %{krel}.2%{?dist}
+Release: %{krel}.3%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
 URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
@@ -64,7 +66,8 @@ cp %{SOURCE1} .config
 scripts/config --file .config \
   --set-str LOCALVERSION "-%{krel}.riscv64" -d LOCALVERSION_AUTO \
   -d DEBUG_INFO_DWARF5 -d DEBUG_INFO_DWARF4 -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT \
-  -e DEBUG_INFO_NONE
+  -e DEBUG_INFO_NONE \
+  -e INPUT_MISC -e INPUT_XEN_KBDDEV_FRONTEND
 %{__make} olddefconfig
 test "$(%{__make} -s kernelrelease)" = "%{uname}"
 %{make_build} Image.gz modules
@@ -91,6 +94,13 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 /lib/modules/%{uname}
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.3
+- Build the Xen keyboard frontend in (INPUT_MISC, INPUT_XEN_KBDDEV_FRONTEND).
+  The lab config had the misc input menu off, so a guest booted on this
+  kernel had no driver for its vkbd device, which stayed at state 1.
+  Built in rather than modular: these guests have no initramfs and
+  often no udev.
+
 * Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.2
 - Clear sip bits with a read and a plain write instead of csrrc. On the
   SpacemiT K3 and V100 harts, csrrc/csrrs on a guest's sip also clears

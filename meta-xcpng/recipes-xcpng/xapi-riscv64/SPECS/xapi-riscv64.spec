@@ -99,7 +99,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.30.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.31.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -1673,6 +1673,9 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.31
+- Bump the release: round 30 rebuilds this package against Xen 434d236014
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.30
 - xapi-core requires jemalloc again: xapi.service preloads
   libjemalloc.so.2, which jemalloc-src now builds; round 28 also rebuilds

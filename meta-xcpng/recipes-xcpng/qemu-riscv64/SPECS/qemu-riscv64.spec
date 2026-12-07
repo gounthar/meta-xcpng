@@ -27,7 +27,7 @@ Version: 10.1.0
 # riscv64: the date orders rebuilds; 20261130 = rebuilt against Xen 4.23
 # (xen-riscv64 83bc08b23d, libxenctrl.so.4.23). The +bN suffix alone is not
 # enough: it counts per build tree and restarted at +b0 on a new host.
-Release: %{?xsrel}.4.riscv64.20261206%{?dist}
+Release: %{?xsrel}.5.riscv64.20261207%{?dist}
 ExclusiveArch: riscv64
 License: GPL
 # Requires: xcp-clipboardd (not built for riscv64; only HVM VNC uses it)
@@ -203,6 +203,9 @@ cp -r scripts/qmp %{buildroot}%{_datarootdir}/qemu
 %{?_cov_results_package}
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.5
+- Bump the release: round 28 rebuilds this package against Xen c14f93aa8d
+
 * Sun Dec 06 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.4
 - Bump the release: round 26 rebuilt this package without one, so dnf kept round 25's binary
 

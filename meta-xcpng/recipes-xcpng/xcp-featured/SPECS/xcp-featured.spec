@@ -5,7 +5,7 @@
 %global rev 0779b92fda0c03ef42496b368a41ffb6ff057d4b
 Name:           xcp-featured
 Version:        1.1.8
-Release:        9.riscv64.git0779b92fda%{?dist}
+Release:        10.riscv64.git0779b92fda%{?dist}
 Summary:        XCP-ng feature daemon
 Group:          System/Hypervisor
 License:        ISC
@@ -50,6 +50,10 @@ ln -s /opt/xensource/libexec/xcp-featured %{buildroot}/opt/xensource/libexec/v6d
 %{_unitdir}/v6d.service
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 1.1.8-10
+- Bump the release: round 31 rebuilds this package against the Xen
+  package with the new hypervisor config
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 1.1.8-9
 - Bump the release: round 30 rebuilds this package against Xen 434d236014
 

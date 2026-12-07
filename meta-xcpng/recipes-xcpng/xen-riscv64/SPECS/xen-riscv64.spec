@@ -19,7 +19,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261207.2.git%{rev}%{?dist}
+Release: 0.riscv64.20261207.3.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -198,6 +198,14 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.3.git434d236014
+- Replace the hypervisor config with the one the K3 and V100 hardware
+  domains boot with (riscv64_defconfig plus DEBUG, GRANT_TABLE and
+  STATIC_MEMORY, after olddefconfig on this tree). The old one predated
+  several Kconfig changes and left STATIC_MEMORY off, so Xen panicked in
+  early FDT parsing on the V100: both boards build the hardware domain
+  from a domU1 node with xen,static-mem.
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.2.git434d236014
 - Add the six V100 hardware-domain commits: PCI host bridges and PCI
   MSIs for a direct-mapped hardware domain built from the host DT, its

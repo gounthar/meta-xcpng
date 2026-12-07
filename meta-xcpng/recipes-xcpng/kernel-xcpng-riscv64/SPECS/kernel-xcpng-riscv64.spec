@@ -7,12 +7,14 @@
 # kernel-xcpng (4.19, x86) does not apply here, and Kitten's own 6.12
 # kernel has no Xen support at all (no CONFIG_XEN in its config). The
 # config is the one the lab dom0 kernel was built with (Xen backends,
-# bridge and the root disk drivers built in, so no initramfs), with three
+# bridge and the root disk drivers built in, so no initramfs), with four
 # changes: no debug info (it only feeds debuginfo, which this spec does
 # not package, and makes every object larger to build under emulation),
 # a fixed LOCALVERSION, and the Xen keyboard frontend built in (the lab
 # config has the whole misc input menu off, so guests on this kernel
-# never connected vkbd).
+# never connected vkbd), and swiotlb-xen (Patch1-3: without it, a NIC on a
+# direct-mapped dom0 DMAs a grant-mapped guest page from the wrong
+# address, so dom0 had to run with scatter-gather off).
 #
 # Xen loads this kernel as the dom0 module: install it where the boot
 # setup can find it. No kernel-install and no initramfs. Experimental.
@@ -24,7 +26,7 @@
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
-Release: %{krel}.3%{?dist}
+Release: %{krel}.4%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
 URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
@@ -32,6 +34,11 @@ Source0: linux-xen-riscv64-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64.config
 # gounthar/linux-xen-riscv 61821958063d (fix/riscv-k3-sip-rmw)
 Patch0:  0001-riscv-xen-clear-sip-bits-with-a-plain-write.patch
+# gounthar/linux-xen-riscv fix/riscv-xen-swiotlb (ea1723bea966, ed1e553e1838,
+# 22bbf4e516ae), cherry-picked onto e42e2d799 with no conflicts
+Patch1:  0002-riscv-xen-track-foreign-grant-mappings-in-the-p2m.patch
+Patch2:  0003-riscv-xen-use-swiotlb-xen-for-DMA-in-a-direct-mapped.patch
+Patch3:  0004-riscv-xen-keep-frame-numbers-unsigned-long-in-xen_ar.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -60,6 +67,9 @@ not for production.
 %prep
 %setup -q -n linux-xen-riscv64-%{rev}
 %patch -P 0 -p1
+%patch -P 1 -p1
+%patch -P 2 -p1
+%patch -P 3 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -67,7 +77,7 @@ scripts/config --file .config \
   --set-str LOCALVERSION "-%{krel}.riscv64" -d LOCALVERSION_AUTO \
   -d DEBUG_INFO_DWARF5 -d DEBUG_INFO_DWARF4 -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT \
   -e DEBUG_INFO_NONE \
-  -e INPUT_MISC -e INPUT_XEN_KBDDEV_FRONTEND
+  -e INPUT_MISC -e INPUT_XEN_KBDDEV_FRONTEND -e SWIOTLB_XEN
 %{__make} olddefconfig
 test "$(%{__make} -s kernelrelease)" = "%{uname}"
 %{make_build} Image.gz modules
@@ -94,6 +104,13 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 /lib/modules/%{uname}
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.4
+- Add swiotlb-xen for a direct-mapped dom0 (Patch1-3, SWIOTLB_XEN=y). On
+  the K3, the dwmac NIC sent grant-mapped guest TX fragments from the
+  wrong address with scatter-gather on, so the dom0 image turned sg off
+  with a udev rule. The same patches on the K3's 6.18.3 dom0 kernel kept
+  sg and TSO on; this build has not been booted yet.
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.3
 - Build the Xen keyboard frontend in (INPUT_MISC, INPUT_XEN_KBDDEV_FRONTEND).
   The lab config had the misc input menu off, so a guest booted on this

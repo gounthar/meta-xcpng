@@ -99,7 +99,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.28.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.29.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -1670,6 +1670,9 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.29
+- Bump the release: round 27 rebuilds xapi against Xen cd9a25c553
+
 * Mon Sep 28 2026 Yann Dirson <yann.dirson@vates.tech> - 26.4.0-1.3
 - Unset GIT_CEILING_DIRECTORIES while proceeding with the $sha or $sha-dirty
   replacement

@@ -99,7 +99,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.29.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.30.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -294,6 +294,9 @@ Requires: python2-pyudev
 %endif
 Requires: python3-pyudev
 Requires: gmp
+# riscv64: back from round 28, now that jemalloc-src builds it;
+# xapi.service preloads libjemalloc.so.2
+Requires: jemalloc
 # XCP-ng: remove Requires for proprietary components
 # Requires: xapi-storage-plugins >= 2.0.0
 # Requires: xapi-clusterd >= 0.64.0
@@ -1670,6 +1673,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.30
+- xapi-core requires jemalloc again: xapi.service preloads
+  libjemalloc.so.2, which jemalloc-src now builds; round 28 also rebuilds
+  xapi against Xen 78ced164b3
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.29
 - Bump the release: round 27 rebuilds xapi against Xen cd9a25c553
 

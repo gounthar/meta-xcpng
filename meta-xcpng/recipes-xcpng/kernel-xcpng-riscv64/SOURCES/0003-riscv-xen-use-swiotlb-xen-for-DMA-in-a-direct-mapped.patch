@@ -1,0 +1,306 @@
+From f02ea812ce623454bdb7f3310ba45987859b0e72 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sun, 6 Dec 2026 18:42:53 +0100
+Subject: [PATCH 2/3] riscv/xen: use swiotlb-xen for DMA in a direct-mapped
+ dom0
+
+dom0's own memory is 1:1, so dma-direct hands a device the right
+address for it. A page netback or blkback maps from a guest's grant is
+not: it sits at a dom0 pfn backed by another machine frame, and
+dma-direct gives the device that pfn. On the SpacemiT V100 the ice NIC
+then transmits whatever lies at that address. With scatter-gather on,
+guest TLS sessions fail on corrupt records; dom0's own TLS does not.
+The same happens with the K3's dwmac.
+
+Do what Arm and arm64 do. Detect swiotlb-xen like Arm (direct_mapped,
+or the legacy dom0 case) and install xen_swiotlb_dma_ops from
+arch_setup_dma_ops(); swiotlb-xen translates through pfn_to_bfn(),
+which the previous commit made look up foreign mappings.
+arch/riscv/xen/mm.c is arch/arm/xen/mm.c with one change: it does not
+probe GNTTABOP_cache_flush, because Xen on RISC-V implements it with
+empty dcache helpers. Leaving hypercall_cflush false bounces foreign
+pages for non-coherent devices, so Linux does the cache maintenance.
+
+The hook lives in dma-noncoherent.c, the only RISC-V
+arch_setup_dma_ops(), so SWIOTLB_XEN and ARCH_HAS_DMA_OPS are tied to
+RISCV_DMA_NONCOHERENT. A kernel without it keeps today's behaviour.
+
+Tested on the V100 (2026-12-06, boot SWT1, these two commits on
+95d321a19b37, one boot): dom0 with ice sg and tso on, a trixie guest
+on a VIF ran a stdlib TLS GET plus a 2 MB TLS POST to deb.debian.org
+6/6 clean; the same test on the old kernel that day failed 6/6 with
+TLSV1_ALERT_DECODE_ERROR, and passed 6/6 only with sg and tso off. A
+300 MB write, cache drop and re-read in the guest (blkback, persistent
+grants) kept its sha256. All V100 devices are DMA-coherent here, so the
+bounce path for non-coherent devices did not run. The K3 dwmac is
+untested.
+
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/Kconfig                   |   1 +
+ arch/riscv/include/asm/xen/xen-ops.h |   2 +
+ arch/riscv/mm/dma-noncoherent.c      |   3 +
+ arch/riscv/xen/Makefile              |   1 +
+ arch/riscv/xen/mm.c                  | 142 +++++++++++++++++++++++++++
+ drivers/xen/Kconfig                  |   2 +-
+ include/xen/riscv/swiotlb-xen.h      |   7 ++
+ include/xen/riscv/xen-ops.h          |  16 +++
+ 8 files changed, 173 insertions(+), 1 deletion(-)
+ create mode 100644 arch/riscv/include/asm/xen/xen-ops.h
+ create mode 100644 arch/riscv/xen/mm.c
+ create mode 100644 include/xen/riscv/xen-ops.h
+
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+index ed273f70ce73..bbd12ec66785 100644
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -29,6 +29,7 @@ config RISCV
+ 	select ARCH_HAS_DEBUG_VIRTUAL if MMU
+ 	select ARCH_HAS_DEBUG_VM_PGTABLE
+ 	select ARCH_HAS_DEBUG_WX
++	select ARCH_HAS_DMA_OPS if XEN && RISCV_DMA_NONCOHERENT
+ 	select ARCH_HAS_ELF_CORE_EFLAGS if BINFMT_ELF && ELF_CORE
+ 	select ARCH_HAS_FAST_MULTIPLIER
+ 	select ARCH_HAS_FORTIFY_SOURCE
+diff --git a/arch/riscv/include/asm/xen/xen-ops.h b/arch/riscv/include/asm/xen/xen-ops.h
+new file mode 100644
+index 000000000000..8e03ac375373
+--- /dev/null
++++ b/arch/riscv/include/asm/xen/xen-ops.h
+@@ -0,0 +1,2 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#include <xen/riscv/xen-ops.h>
+diff --git a/arch/riscv/mm/dma-noncoherent.c b/arch/riscv/mm/dma-noncoherent.c
+index cb89d7e0ba88..2cae10c4b5d6 100644
+--- a/arch/riscv/mm/dma-noncoherent.c
++++ b/arch/riscv/mm/dma-noncoherent.c
+@@ -10,6 +10,7 @@
+ #include <linux/mm.h>
+ #include <asm/cacheflush.h>
+ #include <asm/dma-noncoherent.h>
++#include <asm/xen/xen-ops.h>
+ 
+ static bool noncoherent_supported __ro_after_init;
+ int dma_cache_alignment __ro_after_init = ARCH_DMA_MINALIGN;
+@@ -141,6 +142,8 @@ void arch_setup_dma_ops(struct device *dev, bool coherent)
+ 		   dev_driver_string(dev), dev_name(dev));
+ 
+ 	dev->dma_coherent = coherent;
++
++	xen_setup_dma_ops(dev);
+ }
+ 
+ void riscv_noncoherent_supported(void)
+diff --git a/arch/riscv/xen/Makefile b/arch/riscv/xen/Makefile
+index f6d3a357e4c7..236368f22b95 100644
+--- a/arch/riscv/xen/Makefile
++++ b/arch/riscv/xen/Makefile
+@@ -1,2 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ obj-y := enlighten.o p2m.o grant-table.o hypercall.o
++obj-$(CONFIG_SWIOTLB_XEN) += mm.o
+diff --git a/arch/riscv/xen/mm.c b/arch/riscv/xen/mm.c
+new file mode 100644
+index 000000000000..9450732560b0
+--- /dev/null
++++ b/arch/riscv/xen/mm.c
+@@ -0,0 +1,142 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <linux/cpu.h>
++#include <linux/dma-direct.h>
++#include <linux/dma-map-ops.h>
++#include <linux/gfp.h>
++#include <linux/highmem.h>
++#include <linux/export.h>
++#include <linux/memblock.h>
++#include <linux/of_address.h>
++#include <linux/slab.h>
++#include <linux/types.h>
++#include <linux/vmalloc.h>
++#include <linux/swiotlb.h>
++
++#include <xen/xen.h>
++#include <xen/interface/grant_table.h>
++#include <xen/interface/memory.h>
++#include <xen/page.h>
++#include <xen/xen-ops.h>
++#include <xen/swiotlb-xen.h>
++
++#include <asm/cacheflush.h>
++#include <asm/xen/hypercall.h>
++#include <asm/xen/interface.h>
++
++static gfp_t xen_swiotlb_gfp(void)
++{
++	phys_addr_t base;
++	u64 i;
++
++	for_each_mem_range(i, &base, NULL) {
++		if (base < (phys_addr_t)0xffffffff) {
++			if (IS_ENABLED(CONFIG_ZONE_DMA32))
++				return __GFP_DMA32;
++			return __GFP_DMA;
++		}
++	}
++
++	return GFP_KERNEL;
++}
++
++static bool hypercall_cflush = false;
++
++/* buffers in highmem or foreign pages cannot cross page boundaries */
++static void dma_cache_maint(struct device *dev, dma_addr_t handle,
++			    size_t size, u32 op)
++{
++	struct gnttab_cache_flush cflush;
++
++	cflush.offset = xen_offset_in_page(handle);
++	cflush.op = op;
++	handle &= XEN_PAGE_MASK;
++
++	do {
++		cflush.a.dev_bus_addr = dma_to_phys(dev, handle);
++
++		if (size + cflush.offset > XEN_PAGE_SIZE)
++			cflush.length = XEN_PAGE_SIZE - cflush.offset;
++		else
++			cflush.length = size;
++
++		HYPERVISOR_grant_table_op(GNTTABOP_cache_flush, &cflush, 1);
++
++		cflush.offset = 0;
++		handle += cflush.length;
++		size -= cflush.length;
++	} while (size);
++}
++
++/*
++ * Dom0 is mapped 1:1, and while the Linux page can span across multiple Xen
++ * pages, it is not possible for it to contain a mix of local and foreign Xen
++ * pages.  Calling pfn_valid on a foreign mfn will always return false, so if
++ * pfn_valid returns true the pages is local and we can use the native
++ * dma-direct functions, otherwise we call the Xen specific version.
++ */
++void xen_dma_sync_for_cpu(struct device *dev, dma_addr_t handle,
++			  size_t size, enum dma_data_direction dir)
++{
++	if (dir != DMA_TO_DEVICE)
++		dma_cache_maint(dev, handle, size, GNTTAB_CACHE_INVAL);
++}
++
++void xen_dma_sync_for_device(struct device *dev, dma_addr_t handle,
++			     size_t size, enum dma_data_direction dir)
++{
++	if (dir == DMA_FROM_DEVICE)
++		dma_cache_maint(dev, handle, size, GNTTAB_CACHE_INVAL);
++	else
++		dma_cache_maint(dev, handle, size, GNTTAB_CACHE_CLEAN);
++}
++
++bool xen_arch_need_swiotlb(struct device *dev,
++			   phys_addr_t phys,
++			   dma_addr_t dev_addr)
++{
++	unsigned int xen_pfn = XEN_PFN_DOWN(phys);
++	unsigned int bfn = XEN_PFN_DOWN(dma_to_phys(dev, dev_addr));
++
++	/*
++	 * The swiotlb buffer should be used if
++	 *	- Xen doesn't have the cache flush hypercall
++	 *	- The Linux page refers to foreign memory
++	 *	- The device doesn't support coherent DMA request
++	 *
++	 * The Linux page may be spanned acrros multiple Xen page, although
++	 * it's not possible to have a mix of local and foreign Xen page.
++	 * Furthermore, range_straddles_page_boundary is already checking
++	 * if buffer is physically contiguous in the host RAM.
++	 *
++	 * Therefore we only need to check the first Xen page to know if we
++	 * require a bounce buffer because the device doesn't support coherent
++	 * memory and we are not able to flush the cache.
++	 */
++	return (!hypercall_cflush && (xen_pfn != bfn) &&
++		!dev_is_dma_coherent(dev));
++}
++
++static int __init xen_mm_init(void)
++{
++	int rc;
++
++	if (!xen_swiotlb_detect())
++		return 0;
++
++	/* we can work with the default swiotlb */
++	rc = swiotlb_init_late(swiotlb_size_or_default(),
++			       xen_swiotlb_gfp(), NULL);
++	if (rc < 0)
++		return rc;
++
++	/*
++	 * Unlike Arm, do not probe GNTTABOP_cache_flush. Xen on RISC-V
++	 * accepts it, but its dcache helpers are empty (it assumes coherent
++	 * memory), so a successful call would flush nothing. Leaving
++	 * hypercall_cflush false makes xen_arch_need_swiotlb() bounce
++	 * foreign pages for non-coherent devices, where Linux does the
++	 * cache maintenance on the bounce buffer itself.
++	 */
++	return 0;
++}
++arch_initcall(xen_mm_init);
+diff --git a/drivers/xen/Kconfig b/drivers/xen/Kconfig
+index dd0fd0ec3e56..a887b54cfa84 100644
+--- a/drivers/xen/Kconfig
++++ b/drivers/xen/Kconfig
+@@ -179,7 +179,7 @@ config XEN_GRANT_DMA_ALLOC
+ config SWIOTLB_XEN
+ 	def_bool y
+ 	depends on ARCH_HAS_DMA_OPS
+-	depends on XEN_PV || ARM || ARM64
++	depends on XEN_PV || ARM || ARM64 || (RISCV && RISCV_DMA_NONCOHERENT)
+ 	select SWIOTLB
+ 
+ config XEN_PCI_STUB
+diff --git a/include/xen/riscv/swiotlb-xen.h b/include/xen/riscv/swiotlb-xen.h
+index 97ecd8cbbc2d..f4976a523687 100644
+--- a/include/xen/riscv/swiotlb-xen.h
++++ b/include/xen/riscv/swiotlb-xen.h
+@@ -7,6 +7,13 @@
+ 
+ static inline int xen_swiotlb_detect(void)
+ {
++	if (!xen_domain())
++		return 0;
++	if (xen_feature(XENFEAT_direct_mapped))
++		return 1;
++	/* legacy case */
++	if (!xen_feature(XENFEAT_not_direct_mapped) && xen_initial_domain())
++		return 1;
+ 	return 0;
+ }
+ 
+diff --git a/include/xen/riscv/xen-ops.h b/include/xen/riscv/xen-ops.h
+new file mode 100644
+index 000000000000..a9236c9ded6c
+--- /dev/null
++++ b/include/xen/riscv/xen-ops.h
+@@ -0,0 +1,16 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _ASM_RISCV_XEN_OPS_H
++#define _ASM_RISCV_XEN_OPS_H
++
++#include <xen/swiotlb-xen.h>
++#include <xen/xen-ops.h>
++
++static inline void xen_setup_dma_ops(struct device *dev)
++{
++#ifdef CONFIG_SWIOTLB_XEN
++	if (xen_swiotlb_detect())
++		dev->dma_ops = &xen_swiotlb_dma_ops;
++#endif
++}
++
++#endif /* _ASM_RISCV_XEN_OPS_H */
+-- 
+2.47.3
+

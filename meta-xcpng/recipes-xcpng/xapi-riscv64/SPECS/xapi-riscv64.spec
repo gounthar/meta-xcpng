@@ -99,7 +99,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.33.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.34.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -858,6 +858,12 @@ echo "firewall-backend=firewalld" | %{__install} -D -m 0644 /dev/stdin %{buildro
 # riscv64: busybox (the DHCP server) is in /usr/sbin, outside xapi's search-path
 echo "busybox=/usr/sbin/busybox" | %{__install} -D -m 0644 /dev/stdin %{buildroot}%{_sysconfdir}/xapi.conf.d/busybox.conf
 echo %{_sysconfdir}/xapi.conf.d/busybox.conf >> core-files
+# riscv64: stop xapi-domains before xenconsoled. Without an ordering the two
+# stop together, the guests fill their console ring writing shutdown
+# messages, spin on it, and a dom0 reboot waits ~60 s for them
+# (gounthar/xcpng-riscv64-stack#368).
+printf '[Unit]\nAfter=xenconsoled.service\nWants=xenconsoled.service\n' | %{__install} -D -m 0644 /dev/stdin %{buildroot}%{_sysconfdir}/systemd/system/xapi-domains.service.d/10-after-xenconsoled.conf
+echo %{_sysconfdir}/systemd/system/xapi-domains.service.d/10-after-xenconsoled.conf >> core-files
 # riscv64: xenopsd runs its own vif hotplug script (run_hotplug_scripts),
 # and this rule's /usr/libexec/xenopsd/vif, which needs setup-vif-rules
 # and openvswitch, then takes the vif down again. Ship the rule empty.
@@ -1673,6 +1679,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 09 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.34
+- xapi-core ships a drop-in ordering xapi-domains.service after
+  xenconsoled.service, so a dom0 reboot no longer waits ~60 s for guests
+  spinning on a full console ring
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.33
 - Bump the release: round 32 rebuilds this package against Xen 080cf848a3
 

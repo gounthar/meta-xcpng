@@ -77,9 +77,9 @@ RPROVIDES:rsyslog:remove = "virtual/syslog"
 # we build on or run on has them (K1 build hosts, K3 dom0, V100), and the
 # K1 can still run build-time tests. No V: the build hosts' vector unit is
 # not the same as the targets', and Kitten's own packages stay rv64gc.
-# Same flags as Kitten's %optflags on riscv64, plus -march. Kernels and the
-# Xen hypervisor set their own -march and do not use %optflags.
-# Set RISCV64_OPTFLAGS_DEFINE = "" in local.conf to build plain rv64gc.
+# Same flags as Kitten's %optflags on riscv64, plus -march, set through an
+# rpmrc file mounted in the build container (classes/riscv64-optflags.bbclass).
+# Kernels and the Xen hypervisor set their own -march and do not use %optflags.
+# Set RISCV64_OPT_MARCH = "" in local.conf to build plain rv64gc.
 RISCV64_OPT_MARCH ?= "rv64gc_zba_zbb_zbs"
-RISCV64_OPTFLAGS_DEFINE ?= " --define 'optflags %{__global_compiler_flags} -fasynchronous-unwind-tables %{_frame_pointers_cflags} %{_frame_pointers_cflags_riscv64} -march=${RISCV64_OPT_MARCH}'"
-XCPNGDEV_BUILD_OPTS:append:task-build = "${RISCV64_OPTFLAGS_DEFINE}"
+INHERIT += "riscv64-optflags"

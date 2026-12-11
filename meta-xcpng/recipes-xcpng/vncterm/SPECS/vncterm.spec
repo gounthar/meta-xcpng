@@ -10,7 +10,7 @@
 Summary: vncterm tty to vnc utility
 Name: vncterm
 Version: 10.2.2
-Release: 9%{?xsrel}%{?dist}
+Release: 10%{?xsrel}%{?dist}
 License: GPL
 Group: System/Hypervisor
 Source0: vncterm-10.2.2.tar.gz
@@ -85,6 +85,10 @@ grep -xq 'pts/0' /etc/securetty || echo 'pts/0' >>/etc/securetty
 %{?_cov_results_package}
 
 %changelog
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
+- Bump the release: the first rebuild with the +bN autorev suffix
+  sorts below the round-34 build, which had none
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 10.2.2-9
 - Bump the release: round 32 rebuilds this package against Xen 080cf848a3
 

@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261207.4.git%{rev}%{?dist}
+Release: 0.riscv64.20261207.5.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -199,6 +199,10 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
+- Bump the release: the first rebuild with the +bN autorev suffix
+  sorts below the round-34 build, which had none
+
 * Mon Dec 07 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.4.git080cf848a3
 - Pin a direct-mapped domain's vCPUs at creation (k3/tools-r32 =
   434d236014 plus that commit). Without dom0_vcpus_pin on the command

@@ -99,7 +99,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.34.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.35.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -1679,6 +1679,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
+- Bump the release: the first rebuild with the +bN autorev suffix
+  sorts below the round-34 build, which had none
+
 * Wed Dec 09 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.34
 - xapi-core ships a drop-in ordering xapi-domains.service after
   xenconsoled.service, so a dom0 reboot no longer waits ~60 s for guests

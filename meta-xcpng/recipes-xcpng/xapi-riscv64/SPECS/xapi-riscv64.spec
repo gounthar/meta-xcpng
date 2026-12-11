@@ -39,6 +39,8 @@
 # Round 27: Patch2015-2022, upstream security fixes for XSA-529, XSA-530 and
 # the XSA-489 fix they build on (xen-api#7393, 2469636281;
 # gounthar/xcpng-riscv64-stack#177).
+# Round 38: Requires on vmss and dmv-utils back, now built for riscv64
+# (meta-xcpng #63, gounthar/xcpng-riscv64-stack#379).
 # Round 16: source unchanged (245b33a319); xcp-networkd requires dhcp-client
 # again, now built by the dhcp-src recipe (xcpng-riscv64 #61). Round 15
 # rebuilt round 14 unchanged and was not published.
@@ -1681,11 +1683,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
-* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.36
 - Restore Requires on vmss and dmv-utils, now built for riscv64
   (meta-xcpng #63)
 
-* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.35
 - Bump the release: the first rebuild with the +bN autorev suffix
   sorts below the round-34 build, which had none
 

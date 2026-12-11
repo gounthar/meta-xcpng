@@ -1,4 +1,4 @@
-# xsconsole from the XCP-ng RPM repository (xcp-ng-rpms/xsconsole), built
+# xsconsole from the XCP-ng RPM repository (xcp-ng-rpms/xsconsole, 27b2a17), built
 # unchanged for riscv64: pure Python. No other recipe build-depends on it, so
 # its Requires (ipmitool, python3-pam, pciutils, dmidecode, ncurses,
 # glibc-langpack-en) come from Kitten at install time.

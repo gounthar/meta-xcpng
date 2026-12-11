@@ -58,3 +58,6 @@
 [submodule "meta-xcpng/recipes-xcpng/qemu"]
 	path = meta-xcpng/recipes-xcpng/qemu
 	url = https://github.com/xcp-ng-rpms/qemu.git
+[submodule "meta-xcpng/recipes-xcpng/xo-lite"]
+	path = meta-xcpng/recipes-xcpng/xo-lite
+	url = https://github.com/xcp-ng-rpms/xo-lite.git

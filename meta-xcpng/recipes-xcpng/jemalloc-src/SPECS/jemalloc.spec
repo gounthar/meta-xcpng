@@ -3,7 +3,7 @@
 Name:           jemalloc
 Version:        5.3.0
 
-Release:        10%{?dist}
+Release:        11%{?dist}
 Summary:        General-purpose scalable concurrent malloc implementation
 
 # Automatically converted from old format: BSD - review is highly recommended.
@@ -109,6 +109,10 @@ find %{buildroot}%{_libdir}/ -name '*.a' -exec rm -vf {} ';'
 %ldconfig_scriptlets
 
 %changelog
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
+- Bump the release: the first rebuild with the +bN autorev suffix
+  sorts below the round-34 build, which had none
+
 * Fri Jan 17 2025 Fedora Release Engineering <releng@fedoraproject.org> - 5.3.0-10
 - Rebuilt for https://fedoraproject.org/wiki/Fedora_42_Mass_Rebuild
 

@@ -64,3 +64,6 @@
 [submodule "meta-xcpng/recipes-xcpng/dmv-utils"]
 	path = meta-xcpng/recipes-xcpng/dmv-utils
 	url = https://github.com/xcp-ng-rpms/dmv-utils.git
+[submodule "meta-xcpng/recipes-xcpng/xsconsole"]
+	path = meta-xcpng/recipes-xcpng/xsconsole
+	url = https://github.com/xcp-ng-rpms/xsconsole.git

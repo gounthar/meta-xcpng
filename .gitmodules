@@ -58,3 +58,9 @@
 [submodule "meta-xcpng/recipes-xcpng/qemu"]
 	path = meta-xcpng/recipes-xcpng/qemu
 	url = https://github.com/xcp-ng-rpms/qemu.git
+[submodule "meta-xcpng/recipes-xcpng/vmss"]
+	path = meta-xcpng/recipes-xcpng/vmss
+	url = https://github.com/xcp-ng-rpms/vmss.git
+[submodule "meta-xcpng/recipes-xcpng/dmv-utils"]
+	path = meta-xcpng/recipes-xcpng/dmv-utils
+	url = https://github.com/xcp-ng-rpms/dmv-utils.git

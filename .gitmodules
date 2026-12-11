@@ -61,3 +61,12 @@
 [submodule "meta-xcpng/recipes-xcpng/xo-lite"]
 	path = meta-xcpng/recipes-xcpng/xo-lite
 	url = https://github.com/xcp-ng-rpms/xo-lite.git
+[submodule "meta-xcpng/recipes-xcpng/vmss"]
+	path = meta-xcpng/recipes-xcpng/vmss
+	url = https://github.com/xcp-ng-rpms/vmss.git
+[submodule "meta-xcpng/recipes-xcpng/dmv-utils"]
+	path = meta-xcpng/recipes-xcpng/dmv-utils
+	url = https://github.com/xcp-ng-rpms/dmv-utils.git
+[submodule "meta-xcpng/recipes-xcpng/xsconsole"]
+	path = meta-xcpng/recipes-xcpng/xsconsole
+	url = https://github.com/xcp-ng-rpms/xsconsole.git

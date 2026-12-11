@@ -36,6 +36,12 @@ PREFERRED_PROVIDER_rpm/xxhash-devel = "xxhash-src"
 # xapi.service preloads /usr/lib64/libjemalloc.so.2
 PREFERRED_PROVIDER_rpm/jemalloc = "jemalloc-src"
 PREFERRED_PROVIDER_rpm/jemalloc-devel = "jemalloc-src"
+# riscv64: libcgroup from our in-tree libcgroup-src (EPEL has no riscv64; the
+# EPEL bridge recipes list no riscv64 packages); sm requires libcgroup-tools
+PREFERRED_PROVIDER_rpm/libcgroup = "libcgroup-src"
+PREFERRED_PROVIDER_rpm/libcgroup-tools = "libcgroup-src"
+PREFERRED_PROVIDER_rpm/libcgroup-pam = "libcgroup-src"
+PREFERRED_PROVIDER_rpm/libcgroup-devel = "libcgroup-src"
 PREFERRED_PROVIDER_rpm/xen-tools = "xen-riscv64"
 # riscv64 experiment: hide the stock xen recipe (x86-only spec); xen-riscv64 provides the same package names.
 # Without this, runtime names like xen-tools resolve to the higher-versioned stock xen, which pulls edk2/qemu/ipxe.

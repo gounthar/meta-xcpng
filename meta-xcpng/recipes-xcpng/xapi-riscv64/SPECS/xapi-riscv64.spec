@@ -6,7 +6,7 @@
 # (hours under emulation). Experimental.
 %global rev 245b33a319
 # riscv64, from the Kitten dom0 runtime test (2026-10-03): Requires on ssmtp,
-# dmv-utils, vmss, xs-presets, the zipkin exporter, fasteners, nbd,
+# xs-presets, the zipkin exporter, fasteners, nbd,
 # iptables-legacy, jemalloc (only an LD_PRELOAD in the units) and openvswitch
 # dropped (not exercised yet, no VM started on that image); xenopsd-xc needs
 # zstd (its start-up check fails without it; xcp-networkd already requires
@@ -39,6 +39,8 @@
 # Round 27: Patch2015-2022, upstream security fixes for XSA-529, XSA-530 and
 # the XSA-489 fix they build on (xen-api#7393, 2469636281;
 # gounthar/xcpng-riscv64-stack#177).
+# Round 38: Requires on vmss and dmv-utils back, now built for riscv64
+# (meta-xcpng #63, gounthar/xcpng-riscv64-stack#379).
 # Round 16: source unchanged (245b33a319); xcp-networkd requires dhcp-client
 # again, now built by the dhcp-src recipe (xcpng-riscv64 #61). Round 15
 # rebuilt round 14 unchanged and was not published.
@@ -99,7 +101,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.35.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.36.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -261,6 +263,7 @@ Requires: busybox
 Requires: openssh-server
 Requires: dracut
 Requires: iproute
+Requires: vmss
 Requires: python3-six
 # Requires openssl for certificate and key pair management
 Requires: openssl
@@ -287,6 +290,7 @@ Requires: libdnf5-plugin-xapitoken
 # For dnf plugins like config-manager
 Requires: dnf5-plugins
 %endif
+Requires: dmv-utils
 %endif
 Requires: python3-xcp-libs
 %if %{with python2_compat}
@@ -1679,7 +1683,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
-* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.36
+- Restore Requires on vmss and dmv-utils, now built for riscv64
+  (meta-xcpng #63)
+
+* Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.35
 - Bump the release: the first rebuild with the +bN autorev suffix
   sorts below the round-34 build, which had none
 

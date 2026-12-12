@@ -5,7 +5,7 @@
 %global rev 0779b92fda0c03ef42496b368a41ffb6ff057d4b
 Name:           xcp-featured
 Version:        1.1.8
-Release:        13.riscv64.git0779b92fda%{?dist}
+Release:        14.riscv64.git0779b92fda%{?dist}
 Summary:        XCP-ng feature daemon
 Group:          System/Hypervisor
 License:        ISC
@@ -50,6 +50,10 @@ ln -s /opt/xensource/libexec/xcp-featured %{buildroot}/opt/xensource/libexec/v6d
 %{_unitdir}/v6d.service
 
 %changelog
+* Sat Dec 12 2026 Bruno Verachten <gounthar@gmail.com> - 1.1.8-14
+- Bump the release: rebuilt against xapi 26.4.0-0.riscv64.20261006.36
+  (BuildRequires xapi-client-devel)
+
 * Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
 - Bump the release: the first rebuild with the +bN autorev suffix
   sorts below the round-34 build, which had none

@@ -73,3 +73,6 @@
 [submodule "meta-xcpng/recipes-xcpng/vcputune"]
 	path = meta-xcpng/recipes-xcpng/vcputune
 	url = https://github.com/xcp-ng-rpms/vcputune.git
+[submodule "meta-xcpng/recipes-xcpng/xcp-ng-config"]
+	path = meta-xcpng/recipes-xcpng/xcp-ng-config
+	url = https://github.com/gounthar/xcp-ng-config.git

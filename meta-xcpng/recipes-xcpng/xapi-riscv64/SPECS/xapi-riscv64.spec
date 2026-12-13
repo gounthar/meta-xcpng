@@ -101,7 +101,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.36.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.37.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -316,6 +316,12 @@ Requires: ipmitool
 %if 0%{?xenserver} >= 9
 %if 0%{?xcpng}
 # missing files prevent enabling firewalld
+# riscv64 (#371): as on 8.3, firewall-port saves through iptables.init,
+# which runs restorecon; xcp-ng-release-config 8.99.0-7 brings the 8.3
+# rule set through its iptables-services trigger.
+Requires: iptables-services
+Requires: policycoreutils
+Requires: xcp-ng-release-config >= 8.99.0-7
 %else
 Requires: firewalld
 %endif
@@ -1683,6 +1689,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Sun Dec 13 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.37
+- xapi-core requires iptables-services, policycoreutils and
+  xcp-ng-release-config >= 8.99.0-7, so firewall-port can save its rules
+  as on 8.3 (gounthar/xcpng-riscv64-stack#371)
+
 * Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.36
 - Restore Requires on vmss and dmv-utils, now built for riscv64
   (meta-xcpng #63)

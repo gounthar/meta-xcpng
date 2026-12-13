@@ -201,7 +201,9 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %changelog
 * Sun Dec 13 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.6.git080cf848a3
 - Release build: drop CONFIG_DEBUG and CONFIG_DEBUG_LOCKS from
-  xen-riscv64.config; olddefconfig drops the options that depend on them
+  xen-riscv64.config; also turn off SELF_TESTS, VERBOSE_DEBUG, DEVICE_TREE_DEBUG,
+  DEVICE_TREE_DUMP, SCRUB_DEBUG and XMEM_POOL_POISON, which CONFIG_EXPERT keeps
+  selectable; FRAME_POINTER and DEBUG_INFO stay on for backtraces
   (gounthar/xcpng-riscv64-stack#358)
 
 * Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>

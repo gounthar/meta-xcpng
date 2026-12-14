@@ -5,3 +5,7 @@
 inherit srpm-intree
 SRPM_NAME = "nbd"
 PACKAGES = "${SRPM_NAME}"
+
+# Runtime deps of the main package, as in the EPEL nbd RPM listed by the
+# meta-almalinux dnf-bridge proxy (srpm-intree cannot read them from the spec).
+RDEPENDS:nbd = "bash glib2 glibc gnutls libgcc libnl3 systemd"

@@ -6,7 +6,7 @@
 # (hours under emulation). Experimental.
 %global rev 245b33a319
 # riscv64, from the Kitten dom0 runtime test (2026-10-03): Requires on ssmtp,
-# xs-presets, the zipkin exporter, fasteners, nbd,
+# xs-presets, the zipkin exporter, fasteners,
 # iptables-legacy, jemalloc (only an LD_PRELOAD in the units) and openvswitch
 # dropped (not exercised yet, no VM started on that image); xenopsd-xc needs
 # zstd (its start-up check fails without it; xcp-networkd already requires
@@ -39,6 +39,8 @@
 # Round 27: Patch2015-2022, upstream security fixes for XSA-529, XSA-530 and
 # the XSA-489 fix they build on (xen-api#7393, 2469636281;
 # gounthar/xcpng-riscv64-stack#177).
+# Round 39: Requires on nbd back, now built for riscv64 (meta-xcpng #74,
+# gounthar/xcpng-riscv64-stack#386).
 # Round 38: Requires on vmss and dmv-utils back, now built for riscv64
 # (meta-xcpng #63, gounthar/xcpng-riscv64-stack#379).
 # Round 16: source unchanged (245b33a319); xcp-networkd requires dhcp-client
@@ -101,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.37.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.38.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -346,6 +348,7 @@ Requires: oxenstored >= 0.0.2
 Requires: kpatch
 
 # XCP-ng: add missing requires towards nbd
+Requires: nbd
 
 %description core
 This package contains the xapi toolstack.
@@ -1689,6 +1692,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Mon Dec 14 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.38
+- Restore Requires on nbd, now built for riscv64 (meta-xcpng #74):
+  xapi plugs VDIs into dom0 with nbd-client
+  (gounthar/xcpng-riscv64-stack#386)
+
 * Sun Dec 13 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.37
 - xapi-core requires iptables-services, policycoreutils and
   xcp-ng-release-config >= 8.99.0-7, so firewall-port can save its rules

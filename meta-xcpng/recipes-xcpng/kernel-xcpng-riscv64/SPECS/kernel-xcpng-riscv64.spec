@@ -98,6 +98,9 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 - Build the network block device driver as a module (CONFIG_BLK_DEV_NBD=m):
   xapi attaches a tapdisk VDI to dom0 through nbd_client_manager.py, which
   runs "modprobe nbd nbds_max=24" (gounthar/xcpng-riscv64-stack#354)
+- Build device-mapper multipath as modules (CONFIG_DM_MULTIPATH, _QL, _ST),
+  as on the x86 XCP-ng 8.3 dom0: sm pulls in device-mapper-multipath, and
+  multipathd fails at boot without the kernel driver
 
 * Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
 - Bump the release: the first rebuild with the +bN autorev suffix

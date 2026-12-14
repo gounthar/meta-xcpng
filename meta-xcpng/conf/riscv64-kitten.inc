@@ -32,6 +32,9 @@ PREFERRED_PROVIDER_rpm/xen-hypervisor = "xen-riscv64"
 PREFERRED_PROVIDER_rpm/xxhash = "xxhash-src"
 PREFERRED_PROVIDER_rpm/xxhash-libs = "xxhash-src"
 PREFERRED_PROVIDER_rpm/xxhash-devel = "xxhash-src"
+# riscv64: nbd from our in-tree nbd-src (EPEL has no riscv64; xapi runs nbd-client)
+PREFERRED_PROVIDER_rpm/nbd = "nbd-src"
+PREFERRED_RPROVIDER_nbd = "nbd-src"
 # riscv64: jemalloc from our in-tree jemalloc-src (EPEL has no riscv64);
 # xapi.service preloads /usr/lib64/libjemalloc.so.2
 PREFERRED_PROVIDER_rpm/jemalloc = "jemalloc-src"

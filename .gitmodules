@@ -77,5 +77,5 @@
 	path = meta-xcpng/recipes-xcpng/xcp-ng-config
 	url = https://github.com/gounthar/xcp-ng-config.git
 [submodule "meta-xcpng/recipes-xcpng/nbd"]
-	path = meta-xcpng/recipes-xcpng/nbd
+	path = meta-xcpng/recipes-xcpng/nbd-src
 	url = https://github.com/xcp-ng-rpms/nbd.git

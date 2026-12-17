@@ -14,6 +14,8 @@ Source1: xentop-ng-%{version}-vendor.tar.xz
 Patch0: 0001-fix-cpu-stamp-the-sample-before-xenstat_get_node.patch
 BuildRequires: rust >= 1.88
 BuildRequires: cargo
+# Defines build_rustflags: without it there is no debug information to package
+BuildRequires: rust-toolset
 BuildRequires: gcc
 # Loaded with dlopen(), so rpm does not find it: libxenstat.so.4.x
 Requires: xen-dom0-libs
@@ -35,13 +37,13 @@ directory = "vendor"
 EOF
 
 %build
-export RUSTFLAGS="%{?build_rustflags}"
+export RUSTFLAGS="%{build_rustflags}"
 # rpm strips the binary, after taking the debug information out
 export CARGO_PROFILE_RELEASE_STRIP=false
 cargo build --release --frozen
 
 %check
-export RUSTFLAGS="%{?build_rustflags}"
+export RUSTFLAGS="%{build_rustflags}"
 export CARGO_PROFILE_RELEASE_STRIP=false
 cargo test --release --frozen
 

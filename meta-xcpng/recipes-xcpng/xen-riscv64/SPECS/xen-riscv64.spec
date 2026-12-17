@@ -1,26 +1,26 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch k3/tools-r32: d91a8641cd
+# The tree is gitlab.com/gounthar/xen branch k3/tools-r41: d91a8641cd
 # (olkur's riscv-next-upstreaming plus the K3 hypervisor fixes), with on
 # top XCP-ng's xen.spec patch queue applied as commits, Baptiste Le Duc's
 # RISC-V xenguest and xenctrl work, and the build fixes the tools need on
 # RISC-V, then the V100 hardware-domain commits (PCI host bridges, MSIs
 # and the grant table for a direct-mapped hwdom from the host DT), and
-# the commit that pins a direct-mapped domain's vCPUs at creation. The
-# queue is
-# already in the tarball, so this spec applies no patches. Package names
+# the commit that pins a direct-mapped domain's vCPUs at creation, and
+# the XSA-533 and XSA-541 fixes. The queue is already in the tarball, so
+# this spec applies no patches. Package names
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
-%global rev 080cf848a3
+%global rev 8c1ccca63a
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261207.6.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.1.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -199,6 +199,13 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Thu Dec 17 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.1.git8c1ccca63a
+- Move to k3/tools-r41: k3/tools-r32 plus two security fixes
+- XSA-533 / CVE-2026-119785: xen-9pfsd no longer copies overlapping data on
+  write
+- XSA-541 on RISC-V: refuse a grant unmap at an address that does not hold
+  that grant
+
 * Sun Dec 13 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261207.6.git080cf848a3
 - Release build: drop CONFIG_DEBUG and CONFIG_DEBUG_LOCKS from
   xen-riscv64.config; also turn off SELF_TESTS, VERBOSE_DEBUG, DEVICE_TREE_DEBUG,

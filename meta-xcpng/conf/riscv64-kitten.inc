@@ -60,6 +60,8 @@ PREFERRED_PROVIDER_rpm/busybox = "busybox-src"
 RDEPENDS:libxcrypt-static:remove = "glibc-static"
 # Kitten bridge cycle pyproject-rpm-macros <-> pyproject-srpm-macros (hit building xcp-python-libs)
 RDEPENDS:pyproject-srpm-macros:remove = "pyproject-rpm-macros"
+# Kitten bridge cycle rust <-> rust-std-static (hit building xentop-ng)
+RDEPENDS:rust-std-static:remove = "rust"
 # riscv64: hide the stock qemu recipe (x86 HVM device model); qemu-riscv64 builds the PV-backend-only
 # QEMU for the xenfb console (xcpng-riscv64 #92) under the same package name.
 BBMASK += "/recipes-xcpng/qemu\.bb$"

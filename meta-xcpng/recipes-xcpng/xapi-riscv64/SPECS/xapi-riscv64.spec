@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.38.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.39.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -1692,6 +1692,9 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Thu Dec 17 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.39
+- Rebuild against Xen 4.23.0-0.riscv64.20261217.1 (XSA-533, XSA-541)
+
 * Mon Dec 14 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.38
 - Restore Requires on nbd, now built for riscv64 (meta-xcpng #74):
   xapi plugs VDIs into dom0 with nbd-client

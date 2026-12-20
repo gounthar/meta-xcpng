@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.1.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.2.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -56,6 +56,12 @@ BuildRequires: ocaml-compiler-libs
 BuildRequires: systemd-devel
 # libfsimage btrfs support (queue patch) scans devices with libblkid
 BuildRequires: libblkid-devel
+# libfsimage reads ext2/3/4 through libext2fs (the ext2fs-lib plugin), as
+# xen.spec does on x86. Without it Xen falls back to its own ext2 reader,
+# which takes group descriptors as 32 bytes and so loses every inode past
+# group 0 on an ext4 with the 64bit feature: pygrub then finds no
+# grub.cfg on the Debian and Ubuntu riscv64 cloud images.
+BuildRequires: e2fsprogs-devel
 
 %description
 The Xen hypervisor and its dom0 tools, built for riscv64 from the RISC-V
@@ -199,6 +205,12 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Sun Dec 20 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.2.git8c1ccca63a
+- BuildRequires e2fsprogs-devel, so libfsimage builds its ext2fs-lib
+  plugin, as xen.spec does on x86: Xen's own ext2 reader cannot read an
+  ext4 with the 64bit feature, and pygrub could not boot the Debian 13 or
+  Ubuntu 26.04 riscv64 cloud images (gounthar/xcpng-riscv64-stack#376)
+
 * Thu Dec 17 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.1.git8c1ccca63a
 - Move to k3/tools-r41: k3/tools-r32 plus two security fixes
 - XSA-533 / CVE-2026-119785: xen-9pfsd no longer copies overlapping data on

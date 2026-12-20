@@ -79,3 +79,6 @@
 [submodule "meta-xcpng/recipes-xcpng/nbd"]
 	path = meta-xcpng/recipes-xcpng/nbd-src
 	url = https://github.com/xcp-ng-rpms/nbd.git
+[submodule "meta-xcpng/recipes-xcpng/guest-templates-json"]
+	path = meta-xcpng/recipes-xcpng/guest-templates-json
+	url = https://github.com/gounthar/guest-templates-json.git

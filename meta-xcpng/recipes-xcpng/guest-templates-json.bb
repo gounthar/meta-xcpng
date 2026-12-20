@@ -7,3 +7,11 @@
 # requires linux-guest-loader, which riscv64 does not have, so that
 # subpackage is built but not installable there.
 inherit srpm-intree
+
+# srpm-intree turns "BuildRequires: python-setuptools" and
+# "python-jsonschema >= 4.0" into rpm/python-*, which no recipe provides:
+# in Kitten those are virtual provides of python3-setuptools and
+# python3-jsonschema. Depend on the real packages; in the build container
+# dnf still resolves the spec's names.
+DEPENDS:remove = "rpm/python-setuptools rpm/python-jsonschema"
+DEPENDS:append = " rpm/python3-setuptools rpm/python3-jsonschema"

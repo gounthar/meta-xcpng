@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.2.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.3.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -28,6 +28,8 @@ Source0: xen-riscv64-%{rev}.tar.gz
 Source1: xen-riscv64.config
 # U-Boot legacy image header writer (mkimage is not in the build root)
 Source2: mkuimage.py
+# Upstream Xen has the same bug (checked on staging, 2026-12-22).
+Patch0: pygrub-return-child-exit-code.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -115,6 +117,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 
 %prep
 %setup -q -n xen-riscv64-%{rev}
+%patch -P 0 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -205,6 +208,11 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.3.git8c1ccca63a
+- pygrub: return the unprivileged child's exit code, so that a disk with
+  nothing to boot gives pygrub's own error message
+  (gounthar/xcpng-riscv64-stack#420)
+
 * Sun Dec 20 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.2.git8c1ccca63a
 - BuildRequires e2fsprogs-devel, so libfsimage builds its ext2fs-lib
   plugin, as xen.spec does on x86: Xen's own ext2 reader cannot read an

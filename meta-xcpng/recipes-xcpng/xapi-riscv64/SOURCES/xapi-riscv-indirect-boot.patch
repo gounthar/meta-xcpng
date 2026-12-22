@@ -1,0 +1,107 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] riscv: boot a VM through its bootloader (pygrub)
+
+A riscv VM could only boot with a kernel from dom0. With PV-bootloader
+set, xapi stopped with "invalid boot configuration", and xenopsd would
+have raised No_bootable_device.
+
+Do what pvh does: attach the first bootable disk, extract the kernel
+and initrd with the bootloader, build the domain from them and delete
+the extracted files afterwards. The kernel is passed once, as the
+Direct riscv case does; the pvh case also lists it as the first module,
+for the shim.
+
+export_metadata has to remap the bootloader's disks too, now that a
+riscv VM can have some.
+
+arm has the same gap and is left alone.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+diff --git a/ocaml/xapi/xapi_xenops.ml b/ocaml/xapi/xapi_xenops.ml
+index f538c5d..7327c20 100644
+--- a/ocaml/xapi/xapi_xenops.ml
++++ b/ocaml/xapi/xapi_xenops.ml
+@@ -542,6 +542,8 @@ let builder_of_vm ~__context (vmref, vm) timeoffset pci_passthrough vgpu =
+       ARM (make_direct_boot_record options)
+   | `riscv, Helpers.Direct options ->
+       RISCV (make_direct_boot_record options)
++  | `riscv, Helpers.Indirect options ->
++      RISCV (make_indirect_boot_record options)
+   | _ ->
+       Helpers.internal_error "invalid boot configuration"
+ 
+diff --git a/ocaml/xenopsd/lib/xenops_server.ml b/ocaml/xenopsd/lib/xenops_server.ml
+index 443fae5..ed15f95 100644
+--- a/ocaml/xenopsd/lib/xenops_server.ml
++++ b/ocaml/xenopsd/lib/xenops_server.ml
+@@ -1417,7 +1417,25 @@ let export_metadata vdi_map vif_map vgpu_pci_map id =
+                         }
+                   )
+               }
+-        | Vm.ARM _ | Vm.RISCV _ ->
++        | Vm.RISCV pv_info ->
++            Vm.RISCV
++              {
++                pv_info with
++                Vm.boot=
++                  ( match pv_info.Vm.boot with
++                  | Vm.Direct _ ->
++                      pv_info.Vm.boot
++                  | Vm.Indirect pv_indirect_boot ->
++                      Vm.Indirect
++                        {
++                          pv_indirect_boot with
++                          Vm.devices=
++                            List.map (remap_vdi vdi_map)
++                              pv_indirect_boot.Vm.devices
++                        }
++                  )
++              }
++        | Vm.ARM _ ->
+             (* only direct boot: no bootloader VDIs to remap *)
+             vm_t.Vm.ty
+         )
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index 53f881f..ba1a872 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -2625,9 +2625,36 @@ module VM = struct
+                 )
+               in
+               (make_build_info direct.kernel builder_spec_info, "")
+-          | RISCV {boot= Indirect _; _} ->
+-              (* TODO - handle or introduce the right error *)
++          | RISCV {boot= Indirect {devices= []; _}; _} ->
+               raise (Xenopsd_error No_bootable_device)
++          | RISCV {boot= Indirect ({devices= d :: _; _} as i); _} ->
++              with_disk ~xc ~xs task d false (fun dev ->
++                  let b =
++                    Bootloader.extract task ~bootloader:i.bootloader
++                      ~legacy_args:i.legacy_args ~extra_args:i.extra_args
++                      ~pv_bootloader_args:i.bootloader_args ~disk:dev
++                      ~vm:vm.Vm.id ~domid ()
++                  in
++                  kernel_to_cleanup := Some b ;
++                  let builder_spec_info =
++                    Domain.(
++                      BuildRISCV
++                        {
++                          cmdline= b.Bootloader.kernel_args
++                        ; modules=
++                            ( match b.Bootloader.initrd_path with
++                            | Some r ->
++                                [(r, None)]
++                            | None ->
++                                []
++                            )
++                        }
++                    )
++                  in
++                  ( make_build_info b.Bootloader.kernel_path builder_spec_info
++                  , ""
++                  )
++              )
+           | RISCV {boot= Direct direct; _} ->
+               let builder_spec_info =
+                 Domain.(

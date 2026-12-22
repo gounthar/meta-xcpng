@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.39.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.40.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -206,6 +206,8 @@ Patch2025: xapi-XSA-489-drop-storage-driver-domain.patch
 Patch2026: xapi-XSA-489-vm-platform-rbac.patch
 Patch2027: xapi-XSA-498-sdk-certificate-validation.patch
 Patch2028: xapi-XSA-530-vm-create-ha-appliance-rbac.patch
+# riscv64: boot through pygrub, as pvh does (gounthar/xcpng-riscv64-stack#409).
+Patch2029: xapi-riscv-indirect-boot.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1692,6 +1694,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.40
+- Boot riscv VMs through pygrub (gounthar/xcpng-riscv64-stack#409)
+- Rebuild against Xen 4.23.0-0.riscv64.20261217.2
+
 * Thu Dec 17 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.39
 - Rebuild against Xen 4.23.0-0.riscv64.20261217.1 (XSA-533, XSA-541)
 

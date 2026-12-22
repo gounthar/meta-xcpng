@@ -1,0 +1,57 @@
+From d8bf09aba6fb606e3084bdf68ad21765dcfe5052 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 19 Nov 2026 22:54:04 +0100
+Subject: [PATCH] riscv/xen: let Xen access user memory during privcmd
+ hypercalls
+
+privcmd_call() passes hypercall arguments that point into the calling
+process, and Xen reads them through the guest's own translation, which
+refuses user pages while sstatus.SUM is clear. Every privcmd hypercall
+taking a pointer failed with -EFAULT; libxc, xl and xenstored all go
+through it.
+
+Set SUM around the ecall, as x86 does with stac/clac and arm64 with
+uaccess_ttbr0_enable/disable.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/xen/hypercall.S | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/arch/riscv/xen/hypercall.S b/arch/riscv/xen/hypercall.S
+index c9ba05d4e..b987df213 100644
+--- a/arch/riscv/xen/hypercall.S
++++ b/arch/riscv/xen/hypercall.S
+@@ -1,6 +1,7 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+ #include <linux/linkage.h>
+ #include <asm/assembler.h>
++#include <asm/csr.h>
+ #include <xen/interface/xen.h>
+ EXPORT_SYMBOL_GPL(HYPERVISOR_event_channel_op);
+ EXPORT_SYMBOL_GPL(HYPERVISOR_grant_table_op);
+@@ -57,10 +58,20 @@ HYPERCALL2(multicall);
+ HYPERCALL2(vm_assist);
+ HYPERCALL3(dm_op);
+ 
++/*
++ * The arguments come from user space through privcmd, so Xen has to be able
++ * to read and write user memory while it handles the call: set sstatus.SUM
++ * for the duration, as x86 does with stac/clac and arm64 with
++ * uaccess_ttbr0_enable/disable.
++ */
+ SYM_FUNC_START(privcmd_call)
+     mv a6, a0
+     li a7, SBI_ECALL
+-    li a0, 0;
++    li a0, 0
++    li t0, SR_SUM
++    csrs CSR_STATUS, t0
+     ecall
++    li t0, SR_SUM
++    csrc CSR_STATUS, t0
+     ret
+ SYM_FUNC_END(privcmd_call);
+-- 
+2.56.1
+

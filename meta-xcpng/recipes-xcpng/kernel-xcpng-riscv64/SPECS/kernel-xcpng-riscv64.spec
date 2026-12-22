@@ -37,6 +37,8 @@ Patch0:  0001-riscv-xen-clear-sip-bits-with-a-plain-write.patch
 # xcpng-riscv64-stack patches/linux-xen-riscv/fix/riscv-xen-{privcmd-sum,dt-detect}
 Patch1:  0002-riscv-xen-let-Xen-access-user-memory-during-privcmd.patch
 Patch2:  0003-riscv-detect-Xen-from-the-device-tree.patch
+# gounthar/linux-xen-riscv 10ab123b2052 (k3/dom0-kernel)
+Patch3:  0004-riscv-xen-set-sstatus.SUM-around-HYPERVISOR_dm_op.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -67,6 +69,7 @@ not for production.
 %patch -P 0 -p1
 %patch -P 1 -p1
 %patch -P 2 -p1
+%patch -P 3 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -108,7 +111,7 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.7
 - Let Xen access user memory during privcmd hypercalls. Without this,
   xenstored, xl and the whole toolstack fail on a dom0 that boots this
-  package
+  package. Do the same for dm_op, which device models such as QEMU use
 - Detect Xen from the device tree instead of assuming it
 - Turn on the options that Debian and Ubuntu server guests expect and the
   lab config lacked: nftables and iptables tables, SquashFS, XFS, FUSE,

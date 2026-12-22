@@ -1,0 +1,59 @@
+From 10ab123b2052bc3ad47418d2948ddf187e3e926e Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 3 Dec 2026 12:47:43 +0100
+Subject: [PATCH] riscv/xen: set sstatus.SUM around HYPERVISOR_dm_op
+
+privcmd's IOCTL_PRIVCMD_DM_OP hands buffers that live in the calling
+process straight to HYPERVISOR_dm_op, not through privcmd_call(). The
+earlier change that sets SUM around privcmd_call() therefore did not
+cover it, and Xen, walking the guest's own page tables, refused the user
+pages: every dm_op from user space failed with -EFAULT. libxendevicemodel
+users (virtio-disk, QEMU's Xen backends) stop at their first call.
+
+Give dm_op its own stub that sets SUM for the ecall, as x86 does with
+stac/clac in HYPERVISOR_dm_op and arm64 with its uaccess_ttbr0 stub.
+
+Seen on QEMU virt under Xen: xendevicemodel_nr_vcpus() returned EFAULT
+before, and succeeds after, with virtio-disk running in a control domain.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/xen/hypercall.S | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/arch/riscv/xen/hypercall.S b/arch/riscv/xen/hypercall.S
+index b987df213e6a..383f442667be 100644
+--- a/arch/riscv/xen/hypercall.S
++++ b/arch/riscv/xen/hypercall.S
+@@ -56,7 +56,27 @@ HYPERCALL3(vcpu_op);
+ HYPERCALL1(platform_op_raw);
+ HYPERCALL2(multicall);
+ HYPERCALL2(vm_assist);
+-HYPERCALL3(dm_op);
++
++/*
++ * privcmd's IOCTL_PRIVCMD_DM_OP passes buffers that live in the calling
++ * process straight to this call, not through privcmd_call(), so it needs
++ * sstatus.SUM too: x86 wraps HYPERVISOR_dm_op in stac/clac and arm64 gives
++ * it its own uaccess_ttbr0_enable/disable stub for the same reason.
++ */
++SYM_FUNC_START(HYPERVISOR_dm_op)
++    li a6, __HYPERVISOR_dm_op
++    li a7, SBI_ECALL
++    mv a3, a2
++    mv a2, a1
++    mv a1, a0
++    li a0, 0
++    li t0, SR_SUM
++    csrs CSR_STATUS, t0
++    ecall
++    li t0, SR_SUM
++    csrc CSR_STATUS, t0
++    ret
++SYM_FUNC_END(HYPERVISOR_dm_op)
+ 
+ /*
+  * The arguments come from user space through privcmd, so Xen has to be able
+-- 
+2.47.3
+

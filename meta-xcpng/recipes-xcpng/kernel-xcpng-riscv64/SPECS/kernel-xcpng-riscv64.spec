@@ -7,8 +7,9 @@
 # kernel-xcpng (4.19, x86) does not apply here, and Kitten's own 6.12
 # kernel has no Xen support at all (no CONFIG_XEN in its config). The
 # config is the one the lab dom0 kernel was built with (Xen backends,
-# bridge and the root disk drivers built in, so no initramfs), with three
-# changes: no debug info (it only feeds debuginfo, which this spec does
+# bridge and the root disk drivers built in, so no initramfs), plus the
+# options a Debian or Ubuntu server guest expects (Source2), with three
+# more changes: no debug info (it only feeds debuginfo, which this spec does
 # not package, and makes every object larger to build under emulation),
 # a fixed LOCALVERSION, and the Xen keyboard frontend built in (the lab
 # config has the whole misc input menu off, so guests on this kernel
@@ -24,14 +25,20 @@
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
-Release: %{krel}.4%{?dist}
+Release: %{krel}.7%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
 URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
 Source0: linux-xen-riscv64-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64.config
+Source2: kernel-xcpng-riscv64-server.config
 # gounthar/linux-xen-riscv 61821958063d (fix/riscv-k3-sip-rmw)
 Patch0:  0001-riscv-xen-clear-sip-bits-with-a-plain-write.patch
+# xcpng-riscv64-stack patches/linux-xen-riscv/fix/riscv-xen-{privcmd-sum,dt-detect}
+Patch1:  0002-riscv-xen-let-Xen-access-user-memory-during-privcmd.patch
+Patch2:  0003-riscv-detect-Xen-from-the-device-tree.patch
+# gounthar/linux-xen-riscv 10ab123b2052 (k3/dom0-kernel)
+Patch3:  0004-riscv-xen-set-sstatus.SUM-around-HYPERVISOR_dm_op.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -60,15 +67,22 @@ not for production.
 %prep
 %setup -q -n linux-xen-riscv64-%{rev}
 %patch -P 0 -p1
+%patch -P 1 -p1
+%patch -P 2 -p1
+%patch -P 3 -p1
 
 %build
 cp %{SOURCE1} .config
+scripts/kconfig/merge_config.sh -m -O . .config %{SOURCE2}
 scripts/config --file .config \
   --set-str LOCALVERSION "-%{krel}.riscv64" -d LOCALVERSION_AUTO \
   -d DEBUG_INFO_DWARF5 -d DEBUG_INFO_DWARF4 -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT \
   -e DEBUG_INFO_NONE \
   -e INPUT_MISC -e INPUT_XEN_KBDDEV_FRONTEND
 %{__make} olddefconfig
+# olddefconfig drops an option whose dependencies are not met, silently
+missing=$(grep "^CONFIG_" %{SOURCE2} | grep -vxFf .config || :)
+test -z "$missing" || { echo "options not applied: $missing" >&2; exit 1; }
 test "$(%{__make} -s kernelrelease)" = "%{uname}"
 %{make_build} Image.gz modules
 
@@ -94,6 +108,17 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 /lib/modules/%{uname}
 
 %changelog
+* Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.7
+- Let Xen access user memory during privcmd hypercalls. Without this,
+  xenstored, xl and the whole toolstack fail on a dom0 that boots this
+  package. Do the same for dm_op, which device models such as QEMU use
+- Detect Xen from the device tree instead of assuming it
+- Turn on the options that Debian and Ubuntu server guests expect and the
+  lab config lacked: nftables and iptables tables, SquashFS, XFS, FUSE,
+  quotas, multipath, dm-crypt, RAID, TUN, WireGuard, bonding, zram and
+  more, nearly all as modules. Start AppArmor (it was built, but not in
+  CONFIG_LSM). Refs gounthar/xcpng-riscv64-stack#423
+
 * Fri Dec 11 2026 Bruno Verachten <gounthar@gmail.com>
 - Bump the release: the first rebuild with the +bN autorev suffix
   sorts below the round-34 build, which had none

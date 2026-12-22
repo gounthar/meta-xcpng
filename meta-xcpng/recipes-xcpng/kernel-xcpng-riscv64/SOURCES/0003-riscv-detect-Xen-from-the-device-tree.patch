@@ -1,0 +1,161 @@
+From fad9127ac5ef68bea27d89c4959e2b2226238a70 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sun, 20 Sep 2026 22:34:10 +0200
+Subject: [PATCH] riscv: detect Xen from the device tree instead of assuming it
+
+A kernel from this branch does not boot on hardware or on a plain QEMU
+virt machine. It prints the firmware banner and then nothing at all, so
+the failure looks like an early hang with no diagnostic. It is in fact a
+BUG() that fires before the 8250 console has registered, which is why
+nothing reaches the serial port; it is only visible with earlycon.
+
+Three things combine to produce it, all of them in the RISC-V Xen guest
+port and all of them deliberate scaffolding that has outlived its
+purpose:
+
+  - xen_domain_type is statically initialised to XEN_HVM_DOMAIN at
+    enlighten.c:42, with a "//hacked" comment, by commit f042368af
+    ("riscv: hacked xen_domain_type to enable privcmd_init()").
+  - xen_early_init() sets xen_domain_type = XEN_HVM_DOMAIN again, with
+    no check of any kind. It is called unconditionally from
+    setup_arch(), at arch/riscv/kernel/setup.c:329.
+  - fdt_find_hyper_node(), whose entire job is to find the "xen,xen"
+    device-tree node and populate the hyper_node struct declared
+    immediately above it, is a stub that returns 0. The struct is
+    therefore never written and hyper_node.found is never true.
+
+With no hypervisor underneath, xen_domain() nonetheless answers true,
+so xen_guest_init() (an early_initcall) runs its body,
+HYPERVISOR_memory_op(XENMEM_add_to_physmap, &xatp) returns -ENOENT, and
+the explicit BUG() at enlighten.c:229 fires.
+
+The detection this needs already exists and has been maintained for
+years: arch/arm/xen/enlighten.c, which arch/arm64 builds verbatim via
+its own Makefile. The RISC-V file is visibly modelled on it - identical
+hyper_node struct, identical initialiser {"xen,xen", "xen,xen-", NULL,
+false}, same function names, same ordering - with only the two bodies
+emptied out. So fill them in from the original rather than invent a
+second way of reading the same device-tree binding:
+
+  - fdt_find_hyper_node() matches depth 1 and the node name
+    "hypervisor", sets hyper_node.found on a "xen,xen" compatible
+    match, and extracts the version suffix from the "xen,xen-" prefix.
+  - xen_early_init() scans the flat DT first and returns early, quietly,
+    when no Xen node is found or no version can be read.
+  - the static initialiser goes back to XEN_NATIVE, so a kernel that
+    never sees a hypervisor never claims to be a guest.
+
+Two deliberate differences from the ARM original, both worth stating:
+
+  - The CONFIG_XEN_EFI block is omitted. XEN_EFI depends on
+    (ARM || ARM64 || X86_64) && EFI in drivers/xen/Kconfig:308-309, so
+    on RISC-V it is unreachable and would be dead code.
+  - The "compatible" property pointer is NULL-checked before the length
+    comparison. The ARM version reads len without checking that
+    of_get_flat_dt_prop() succeeded, which is safe only because a
+    /hypervisor node in practice always has the property. Cheap to
+    guard, so guard it.
+
+Alternative rejected: making xen_early_init() return immediately and
+setting the static initialiser to XEN_NATIVE, without implementing the
+detection. That also clears the BUG() and is a two-line change, and it
+was tried first as a control build. It is not a fix. A kernel built
+that way can never be a Xen guest, because every xen_domain()-guarded
+path stays off for good, so it trades an unbootable host kernel for an
+unusable guest kernel. The detection the port was written to have is
+what makes the same binary correct in both cases.
+
+Tested:
+
+  - Compile-tested. riscv xen_defconfig, cross-built with GCC 14
+    (tuxmake/riscv_gcc-14, CROSS_COMPILE=riscv64-linux-gnu-), builds
+    Image cleanly, exit 0. arch/riscv/xen/enlighten.o emits no new
+    warnings; it loses one, because fdt_find_hyper_node is now called
+    rather than merely defined.
+  - Boot-tested on the no-Xen path. qemu-system-riscv64 10.0.13,
+    -M virt -m 2g -smp 1, no hypervisor, no initrd, earlycon=sbi. The
+    kernel reaches its expected
+
+      Kernel panic - not syncing: VFS: Unable to mount root fs on
+      unknown-block(0,0)
+
+    at 1.345 s, with no BUG() and no Xen output of any kind anywhere in
+    the 275-line log. That panic is the correct outcome for a boot with
+    no root filesystem; the point is that the kernel gets that far.
+
+The "before" half of that comparison - firmware banner, then silence,
+BUG() at xen_guest_init+0x1f0 under earlycon - is a measurement made
+earlier on this branch and is not re-run here. It is reported as
+received.
+
+NOT tested: that a guest still works under Xen. Exercising that needs
+the whole dom0 toolstack, which was not available here. The change is
+argued from the ARM code path it copies and from the fact that a
+"xen,xen" node is present in every domU device tree this branch's own
+libxl code builds, but it has not been run under a hypervisor and
+should not be taken on trust.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/xen/enlighten.c | 33 ++++++++++++++++++++++++++++++++-
+ 1 file changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/arch/riscv/xen/enlighten.c b/arch/riscv/xen/enlighten.c
+index 88efb9cf8..ffff23e7b 100644
+--- a/arch/riscv/xen/enlighten.c
++++ b/arch/riscv/xen/enlighten.c
+@@ -41,7 +41,7 @@ static struct start_info _xen_start_info;
+ struct start_info *xen_start_info = &_xen_start_info;
+ EXPORT_SYMBOL(xen_start_info);
+ 
+-enum xen_domain_type xen_domain_type = XEN_HVM_DOMAIN; //hacked
++enum xen_domain_type xen_domain_type = XEN_NATIVE;
+ EXPORT_SYMBOL(xen_domain_type);
+ 
+ struct shared_info xen_dummy_shared_info;
+@@ -174,11 +174,42 @@ static __initdata struct {
+ static int __init fdt_find_hyper_node(unsigned long node, const char *uname,
+ 					int depth, void *data)
+ {
++	const void *s = NULL;
++	int len;
++
++	if (depth != 1 || strcmp(uname, "hypervisor") != 0)
++		return 0;
++
++	if (of_flat_dt_is_compatible(node, hyper_node.compat))
++		hyper_node.found = true;
++
++	s = of_get_flat_dt_prop(node, "compatible", &len);
++	if (s && strlen(hyper_node.prefix) + 3 < len &&
++	    !strncmp(hyper_node.prefix, s, strlen(hyper_node.prefix)))
++		hyper_node.version = s + strlen(hyper_node.prefix);
++
+ 	return 0;
+ }
+ 
++/*
++ * See Documentation/devicetree/bindings/arm/xen.txt for the documentation
++ * of the Xen device tree format, which RISC-V reuses unchanged.
++ */
+ void __init xen_early_init(void)
+ {
++	of_scan_flat_dt(fdt_find_hyper_node, NULL);
++	if (!hyper_node.found) {
++		pr_debug("No Xen support\n");
++		return;
++	}
++
++	if (hyper_node.version == NULL) {
++		pr_debug("Xen version not found\n");
++		return;
++	}
++
++	pr_info("Xen %s support found\n", hyper_node.version);
++
+ 	xen_domain_type = XEN_HVM_DOMAIN;
+ 
+ 	xen_setup_features();
+-- 
+2.56.1
+

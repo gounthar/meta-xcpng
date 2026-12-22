@@ -1,0 +1,93 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] riscv: refuse suspend, checkpoint and live migration
+
+xapi offered these operations on a riscv VM. They can't work: Xen has no
+save and restore for RISC-V, and emu-manager is only a stub here. A
+suspend ended in "xenopsd internal error: End_of_file".
+
+Refuse them with VM_NON_SUSPENDABLE and a reason, so they also leave
+allowed_operations and clients stop offering them. migrate_send of a
+halted VM only moves its disks and stays allowed.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+diff --git a/ocaml/tests/test_vm_check_operation_error.ml b/ocaml/tests/test_vm_check_operation_error.ml
+index 40d37c4..9a3753b 100644
+--- a/ocaml/tests/test_vm_check_operation_error.ml
++++ b/ocaml/tests/test_vm_check_operation_error.ml
+@@ -61,6 +61,35 @@ let test_vm_set_nvram_running () =
+ let compare_errors =
+   Alcotest.(check (option (pair string (list string)))) "same error codes"
+ 
++(* Xen can't save a riscv domain, but the disks of a halted VM can move *)
++let test_riscv_not_suspendable () =
++  with_test_vm (fun __context vm_ref ->
++      let non_suspendable strict op =
++        match
++          Xapi_vm_lifecycle.check_operation_error ~__context ~ref:vm_ref ~op
++            ~strict
++        with
++        | Some (code, _) ->
++            code = Api_errors.vm_non_suspendable
++        | None ->
++            false
++      in
++      let check expected =
++        List.iter
++          (fun op ->
++            Alcotest.(check bool) (vm_op_to_string op) expected
++              (non_suspendable false op)
++          )
++          [`suspend; `checkpoint; `pool_migrate; `migrate_send]
++      in
++      Db.VM.set_power_state ~__context ~self:vm_ref ~value:`Running ;
++      check false ;
++      Db.VM.set_domain_type ~__context ~self:vm_ref ~value:`riscv ;
++      check true ;
++      Db.VM.set_power_state ~__context ~self:vm_ref ~value:`Halted ;
++      check false
++  )
++
+ (* Operations that check the validity of other VM operations should
+    always be allowed *)
+ let test_operation_checks_allowed () =
+@@ -182,6 +211,7 @@ let test =
+     , test_migration_allowed_when_cbt_enabled_vdis_are_not_moved
+     )
+   ; ("test_sxm_allowed_when_rum", `Quick, test_sxm_allowed_when_rum)
++  ; ("test_riscv_not_suspendable", `Quick, test_riscv_not_suspendable)
+   ; ("test_vm_set_nvram when VM is running", `Quick, test_vm_set_nvram_running)
+   ]
+   @ test_allow_concurrently
+diff --git a/ocaml/xapi/xapi_vm_lifecycle.ml b/ocaml/xapi/xapi_vm_lifecycle.ml
+index edb5a06..034248f 100644
+--- a/ocaml/xapi/xapi_vm_lifecycle.ml
++++ b/ocaml/xapi/xapi_vm_lifecycle.ml
+@@ -193,7 +193,7 @@ let has_definitely_booted_pv ~vmmr =
+  *  (which is advisory only) and false (more permissive) when we are potentially about
+  *  to perform an operation. This makes a difference for ops that require the guest to
+  *  react helpfully. *)
+-let check_op_for_feature ~__context ~vmr:_ ~vmmr ~vmgmr ~power_state ~op ~ref
++let check_op_for_feature ~__context ~vmr ~vmmr ~vmgmr ~power_state ~op ~ref
+     ~strict =
+   let implicit_support =
+     power_state <> `Running
+@@ -205,6 +205,18 @@ let check_op_for_feature ~__context ~vmr:_ ~vmmr ~vmgmr ~power_state ~op ~ref
+   let some_err e = Some (e, [Ref.string_of ref]) in
+   let lack_feature feature = not (has_feature ~vmgmr ~feature) in
+   match op with
++  (* Xen can't save a riscv domain. migrate_send of a halted VM only moves its
++     disks, so it stays allowed. *)
++  | `suspend | `checkpoint | `pool_migrate | `migrate_send
++    when vmr.Db_actions.vM_domain_type = `riscv && power_state <> `Halted ->
++      Some
++        ( Api_errors.vm_non_suspendable
++        , [
++            Ref.string_of ref
++          ; "suspend, checkpoint and live migration are not supported on \
++             riscv64 yet"
++          ]
++        )
+   | `suspend | `checkpoint | `pool_migrate | `migrate_send -> (
+     match get_feature ~vmgmr ~feature:"data-cant-suspend-reason" with
+     | Some reason ->

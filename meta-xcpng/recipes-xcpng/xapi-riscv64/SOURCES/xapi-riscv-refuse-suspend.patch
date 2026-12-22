@@ -7,15 +7,19 @@ suspend ended in "xenopsd internal error: End_of_file".
 
 Refuse them with VM_NON_SUSPENDABLE and a reason, so they also leave
 allowed_operations and clients stop offering them. migrate_send of a
-halted VM only moves its disks and stays allowed.
+halted VM only moves its disks and stays allowed. VDI.pool_migrate of a
+running riscv VM goes through migrate_send, so it is refused as well.
+
+VM.domain_type is the type for the next boot and can be changed while
+the VM runs, so look at the running type in the metrics too.
 
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
 diff --git a/ocaml/tests/test_vm_check_operation_error.ml b/ocaml/tests/test_vm_check_operation_error.ml
-index 40d37c4..9a3753b 100644
+index 40d37c4..ede9cd5 100644
 --- a/ocaml/tests/test_vm_check_operation_error.ml
 +++ b/ocaml/tests/test_vm_check_operation_error.ml
-@@ -61,6 +61,35 @@ let test_vm_set_nvram_running () =
+@@ -61,6 +61,41 @@ let test_vm_set_nvram_running () =
  let compare_errors =
    Alcotest.(check (option (pair string (list string)))) "same error codes"
  
@@ -44,6 +48,12 @@ index 40d37c4..9a3753b 100644
 +      check false ;
 +      Db.VM.set_domain_type ~__context ~self:vm_ref ~value:`riscv ;
 +      check true ;
++      (* a running riscv VM whose next boot is set to something else *)
++      let metrics = Db.VM.get_metrics ~__context ~self:vm_ref in
++      Db.VM_metrics.set_current_domain_type ~__context ~self:metrics
++        ~value:`riscv ;
++      Db.VM.set_domain_type ~__context ~self:vm_ref ~value:`hvm ;
++      check true ;
 +      Db.VM.set_power_state ~__context ~self:vm_ref ~value:`Halted ;
 +      check false
 +  )
@@ -51,7 +61,7 @@ index 40d37c4..9a3753b 100644
  (* Operations that check the validity of other VM operations should
     always be allowed *)
  let test_operation_checks_allowed () =
-@@ -182,6 +211,7 @@ let test =
+@@ -182,6 +217,7 @@ let test =
      , test_migration_allowed_when_cbt_enabled_vdis_are_not_moved
      )
    ; ("test_sxm_allowed_when_rum", `Quick, test_sxm_allowed_when_rum)
@@ -60,7 +70,7 @@ index 40d37c4..9a3753b 100644
    ]
    @ test_allow_concurrently
 diff --git a/ocaml/xapi/xapi_vm_lifecycle.ml b/ocaml/xapi/xapi_vm_lifecycle.ml
-index edb5a06..034248f 100644
+index edb5a06..c4b7f0d 100644
 --- a/ocaml/xapi/xapi_vm_lifecycle.ml
 +++ b/ocaml/xapi/xapi_vm_lifecycle.ml
 @@ -193,7 +193,7 @@ let has_definitely_booted_pv ~vmmr =
@@ -72,14 +82,26 @@ index edb5a06..034248f 100644
      ~strict =
    let implicit_support =
      power_state <> `Running
-@@ -205,6 +205,18 @@ let check_op_for_feature ~__context ~vmr:_ ~vmmr ~vmgmr ~power_state ~op ~ref
+@@ -202,9 +202,30 @@ let check_op_for_feature ~__context ~vmr:_ ~vmmr ~vmgmr ~power_state ~op ~ref
+     || Xapi_pv_driver_version.(has_pv_drivers (of_guest_metrics vmgmr))
+     (* Full PV drivers imply all features *)
+   in
++  let is_riscv =
++    (* VM.domain_type is for the next boot, the metrics have the running type *)
++    vmr.Db_actions.vM_domain_type = `riscv
++    || Option.fold ~none:false
++         ~some:(fun r ->
++           r.Db_actions.vM_metrics_current_domain_type = `riscv
++         )
++         vmmr
++  in
    let some_err e = Some (e, [Ref.string_of ref]) in
    let lack_feature feature = not (has_feature ~vmgmr ~feature) in
    match op with
 +  (* Xen can't save a riscv domain. migrate_send of a halted VM only moves its
 +     disks, so it stays allowed. *)
 +  | `suspend | `checkpoint | `pool_migrate | `migrate_send
-+    when vmr.Db_actions.vM_domain_type = `riscv && power_state <> `Halted ->
++    when is_riscv && power_state <> `Halted ->
 +      Some
 +        ( Api_errors.vm_non_suspendable
 +        , [

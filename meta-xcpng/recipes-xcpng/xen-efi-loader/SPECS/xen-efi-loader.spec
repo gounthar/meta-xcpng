@@ -13,7 +13,9 @@ URL:            https://github.com/gounthar/xcpng-riscv64-stack
 Source0:        %{name}-%{version}.tar.gz
 Source1:        dtc-%{dtc}.tar.gz
 ExclusiveArch:  riscv64
-BuildRequires:  gcc binutils make
+BuildRequires:  gcc
+BuildRequires:  binutils
+BuildRequires:  make
 Requires:       bash coreutils diffutils gawk
 Provides:       bundled(libfdt) = %{dtc}
 

@@ -66,7 +66,7 @@
 # executable it checks), and ships busybox=/usr/sbin/busybox in xapi.conf.d.
 # riscv64: XCP-ng patches 1001-1006 are already in this fork (it is based
 # on the XCP-ng xen-api tree); only the Xen API patches below are applied.
-# riscv64: no runtime Requires on swtpm, emu-manager or qemu (x86 HVM
+# riscv64: no runtime Requires on swtpm or emu-manager (x86 HVM
 # pieces, or not used by this stack); xen-dom0-tools is xen-tools here,
 # without the 4.13/4.20 version floors (the RISC-V Xen tree is 4.18).
 %global package_speccommit 9b06d1a01d5d82a4885021a88cee7d07be5e0514
@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.43.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.45.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -461,6 +461,7 @@ Requires:       xen-libs
 # Describe minimum qemu version required.
 # If a new major/incompatible version of qemu is released then it will need to:
 # Conflicts: xenopsd-xc < $current_version
+Requires:       qemu
 Obsoletes:      ocaml-xenops-tools < 21.0.0-1
 %if 0%{?xenserver} >= 9
 # NUMA memory claims v2
@@ -1702,6 +1703,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.45
+- xenopsd-xc: require qemu again, for the consoles of guests
+  (gounthar/xcpng-riscv64-stack#452)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.43
 - Require sm again, and release 7 or later of our kernel instead of any
   kernel, so that a host installed with dnf has storage and one kernel

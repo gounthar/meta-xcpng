@@ -1,0 +1,51 @@
+From 3be065efea1a27124bfee853e068b1ba1008bec6 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Wed, 23 Dec 2026 00:39:10 +0100
+Subject: [PATCH 2/2] riscv/xen: don't lose an IPI that arrives during an
+ upcall
+
+The upcall handler clears its pending bit with a read of sip and then a
+write, since csrrc on the SpacemiT K3 also clears the other pending
+bits. If Xen sets SSIP between the two, the write puts back 0 and the
+IPI is gone. Nothing raises it again: ipi_mux only sends an IPI that
+isn't pending yet, so the target CPU misses that kind of IPI until
+another kind arrives, and the sender may spin meanwhile.
+
+Write SSIP as 1. The IPI handler copes with having nothing to do.
+
+This matters where IPIs go through the SBI, as in a domU. A dom0 that
+has its own IMSIC files doesn't use SSIP for them.
+
+Tested in QEMU, in a domU with 2 vCPUs that takes upcalls on both and
+sends IPIs with membarrier(). With a delay of 50 us added between the
+read and the write, 2043 IPIs arrived there in 20 s and all were lost.
+With SSIP written as 1, 7 arrived and none was lost. Without the delay,
+none arrived there in 20 s.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/xen/enlighten.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/arch/riscv/xen/enlighten.c b/arch/riscv/xen/enlighten.c
+index 7e8681fe7ecd..8371ef33c010 100644
+--- a/arch/riscv/xen/enlighten.c
++++ b/arch/riscv/xen/enlighten.c
+@@ -209,8 +209,13 @@ static irqreturn_t xen_riscv_callback(int irq, void *arg)
+ 	 * arrives during the scan is either picked up by it or raises the bit
+ 	 * again. Read and write rather than csr_clear(): on the SpacemiT K3 a
+ 	 * csrrc on sip also clears a pending SSIP, which loses an IPI.
++	 *
++	 * SSIP is written as 1, whatever was read. An IPI that arrives between the
++	 * read and the write would be lost otherwise: nothing raises it again, and
++	 * ipi_mux doesn't send one that it still has as pending. The cost is an IPI
++	 * with nothing to do after an upcall.
+ 	 */
+-	csr_write(CSR_IP, csr_read(CSR_IP) & ~xen_events_ip_bit);
++	csr_write(CSR_IP, (csr_read(CSR_IP) & ~xen_events_ip_bit) | IE_SIE);
+ 	xen_evtchn_do_upcall();
+ 	return IRQ_HANDLED;
+ }
+-- 
+2.47.3
+

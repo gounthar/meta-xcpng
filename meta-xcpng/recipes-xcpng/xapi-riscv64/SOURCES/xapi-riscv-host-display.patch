@@ -1,0 +1,27 @@
+host-display: answer "unknown" when there is no grub.cfg
+
+xapi asks for the status on every boot, and exits if the script fails.
+A riscv64 dom0 has no grub.cfg. xapi treats "unknown" as enabled.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+
+--- a/python3/libexec/host-display
++++ b/python3/libexec/host-display
+@@ -97,8 +97,16 @@
+ def main():
+     """Program entry point."""
+     if len(sys.argv) == 2 and sys.argv[1] in COMMANDS:
+-        bootloader = Bootloader.loadExisting()
+         command = COMMANDS[sys.argv[1]]
++        try:
++            bootloader = Bootloader.loadExisting()
++        except RuntimeError:
++            # A host without grub.cfg, such as a riscv64 one. xapi asks for the
++            # status on every boot and can't start if this script fails.
++            if command is not status:
++                raise
++            sys.stdout.write("unknown")
++            return
+         command(bootloader)
+     else:
+         usage()

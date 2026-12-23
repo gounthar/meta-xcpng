@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.41.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.42.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -210,6 +210,8 @@ Patch2028: xapi-XSA-530-vm-create-ha-appliance-rbac.patch
 Patch2029: xapi-riscv-indirect-boot.patch
 # riscv64: Xen can't save a domain, say so (gounthar/xcpng-riscv64-stack#422).
 Patch2030: xapi-riscv-refuse-suspend.patch
+# riscv64: xapi exits at boot without this (gounthar/xcpng-riscv64-stack#440).
+Patch2031: xapi-riscv-host-display.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1696,6 +1698,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.42
+- host-display: don't fail when there is no grub.cfg, so xapi no longer exits
+  on its first start of every boot (gounthar/xcpng-riscv64-stack#440)
+
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.41
 - Refuse suspend, checkpoint and live migration of riscv VMs with a clear
   error, instead of offering them (gounthar/xcpng-riscv64-stack#422)

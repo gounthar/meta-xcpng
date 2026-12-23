@@ -1,6 +1,7 @@
+From 77113397efe70dba95aa500e9c220a311b4b20f1 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Wed, 23 Dec 2026 03:28:17 +0100
-Subject: [PATCH 2/2] xen/riscv: give domains a wallclock
+Subject: [PATCH] xen/riscv: give domains a wallclock
 
 The shared info page tells a guest what time it was when the domain
 started. RISC-V never fills it in, so a guest only gets a date if the

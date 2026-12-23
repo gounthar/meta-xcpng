@@ -120,6 +120,23 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 %post
 /sbin/depmod -a %{uname}
 
+# A host that starts with an initrd needs one for this kernel, or a new one
+# when the kernel keeps its version. The installer and the K3 image make
+# their own, so do nothing where there is none yet. In %%posttrans, because
+# the old package is gone by then. On failure the old initrd stays.
+%posttrans
+for i in /boot/initrd-*.img; do
+  [ -e "$i" ] || break
+  n=/boot/initrd-%{uname}.img
+  if command -v dracut >/dev/null && dracut -f "$n.new" %{uname}; then
+    mv -f "$n.new" "$n"
+  else
+    rm -f "$n.new"
+    echo "%{name}: no new initrd: run dracut -f $n %{uname} before the next start" >&2
+  fi
+  break
+done
+
 %files
 /boot/vmlinuz-%{uname}
 /boot/System.map-%{uname}
@@ -134,6 +151,8 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 - Load xz-compressed firmware, as linux-firmware ships it: the E810 driver
   did not find its DDP package
   (gounthar/xcpng-riscv64-stack#437)
+- Make the initrd again on hosts that start with one
+  (gounthar/xcpng-riscv64-stack#187)
 
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.8
 - Make the package usable as the dom0 kernel of a SpacemiT V100: DMA

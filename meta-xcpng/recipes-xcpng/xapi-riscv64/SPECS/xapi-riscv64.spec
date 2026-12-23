@@ -1706,8 +1706,9 @@ Coverage files from unit tests
   installed with dnf has storage and one kernel (gounthar/xcpng-riscv64-stack#441)
 
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.42
-- host-display: don't fail when there is no grub.cfg, so xapi no longer exits
-  on its first start of every boot (gounthar/xcpng-riscv64-stack#440)
+- host-display: don't fail when there is no grub.cfg, or none with an entry
+  for Xen, so xapi no longer exits on its first start of every boot
+  (gounthar/xcpng-riscv64-stack#440)
 
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.41
 - Refuse suspend, checkpoint and live migration of riscv VMs with a clear

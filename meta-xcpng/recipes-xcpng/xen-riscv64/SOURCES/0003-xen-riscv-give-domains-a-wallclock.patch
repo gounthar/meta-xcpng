@@ -1,4 +1,4 @@
-From 77113397efe70dba95aa500e9c220a311b4b20f1 Mon Sep 17 00:00:00 2001
+From 4c3ca2b050ff1c797e5312cc41f86460269ea773 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Wed, 23 Dec 2026 03:28:17 +0100
 Subject: [PATCH] xen/riscv: give domains a wallclock
@@ -18,20 +18,22 @@ the first unpause covers both, and keeps an offset that the toolstack
 asks for.
 
 Also update the page when the toolstack changes the offset, which was
-left as a comment.
+left as a comment. Keep the domain's start time apart, so that an offset
+set while the domain runs doesn't drop it.
 
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- xen/arch/riscv/domain.c | 9 ++++++++-
- xen/arch/riscv/time.c   | 2 +-
- 2 files changed, 9 insertions(+), 2 deletions(-)
+ xen/arch/riscv/domain.c             | 10 +++++++++-
+ xen/arch/riscv/include/asm/domain.h |  6 ++++++
+ xen/arch/riscv/time.c               |  4 ++--
+ 3 files changed, 17 insertions(+), 3 deletions(-)
 
 diff --git a/xen/arch/riscv/domain.c b/xen/arch/riscv/domain.c
-index 7584b72205..dc02bd59b3 100644
+index 7584b72205..1d0123dbb8 100644
 --- a/xen/arch/riscv/domain.c
 +++ b/xen/arch/riscv/domain.c
-@@ -1047,7 +1047,14 @@ static bool vcpu_can_access_vsiselect(const struct vcpu *v)
+@@ -1047,7 +1047,15 @@ static bool vcpu_can_access_vsiselect(const struct vcpu *v)
  
  void arch_domain_creation_finished(struct domain *d)
  {
@@ -42,18 +44,39 @@ index 7584b72205..dc02bd59b3 100644
 +     * so count from here, when it first runs. The toolstack may have set an
 +     * offset of its own before: keep it.
 +     */
-+    d->time_offset.seconds += NOW() / SECONDS(1);
++    d->arch.start_seconds = NOW() / SECONDS(1);
++    d->time_offset.seconds += d->arch.start_seconds;
 +    update_domain_wallclock_time(d);
  }
  
  void dump_pageframe_info(struct domain *d)
+diff --git a/xen/arch/riscv/include/asm/domain.h b/xen/arch/riscv/include/asm/domain.h
+index b11ccdd85a..964c0d7dd2 100644
+--- a/xen/arch/riscv/include/asm/domain.h
++++ b/xen/arch/riscv/include/asm/domain.h
+@@ -156,6 +156,12 @@ struct arch_domain {
+      */
+     cpumask_var_t fence_i_pending;
+ 
++    /*
++     * Seconds from Xen's start to this domain's first run, 0 before that. Part
++     * of d->time_offset, on top of what the toolstack asks for.
++     */
++    int64_t start_seconds;
++
+     /* Continuable domain_relinquish_resources(). */
+     unsigned int rel_priv;
+ };
 diff --git a/xen/arch/riscv/time.c b/xen/arch/riscv/time.c
-index df7ff37033..4c57c22139 100644
+index df7ff37033..9c61412a2f 100644
 --- a/xen/arch/riscv/time.c
 +++ b/xen/arch/riscv/time.c
-@@ -72,7 +72,7 @@ void domain_set_time_offset(struct domain *d, int64_t time_offset_seconds)
+@@ -70,9 +70,9 @@ static void __init preinit_dt_xen_time(void)
+ 
+ void domain_set_time_offset(struct domain *d, int64_t time_offset_seconds)
  {
-     d->time_offset.seconds = time_offset_seconds;
+-    d->time_offset.seconds = time_offset_seconds;
++    d->time_offset.seconds = time_offset_seconds + d->arch.start_seconds;
      d->time_offset.set = true;
 -    /* XXX update guest visible wallclock time */
 +    update_domain_wallclock_time(d);

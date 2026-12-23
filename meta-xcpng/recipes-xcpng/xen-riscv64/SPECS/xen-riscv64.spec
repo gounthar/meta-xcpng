@@ -35,6 +35,8 @@ Patch1: 0001-xen-riscv-vsbi-implement-the-TIME-extension.patch
 # The date for guests; dom0's kernel (.8 on) tells Xen the time
 Patch2: 0002-xen-riscv-add-the-platform_op-hypercall.patch
 Patch3: 0003-xen-riscv-give-domains-a-wallclock.patch
+# Guests are told the MMU modes of the host, not sv57
+Patch4: 0004-tools-xenguest-give-guests-the-host-mmu-type.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -126,6 +128,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 1 -p1
 %patch -P 2 -p1
 %patch -P 3 -p1
+%patch -P 4 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -231,6 +234,8 @@ done
   timer and stopped early in boot (gounthar/xcpng-riscv64-stack#411)
 - Give guests the date, set by dom0 with XENPF_settime64
   (gounthar/xcpng-riscv64-stack#424)
+- xenguest: tell guests the MMU type of the host instead of sv57
+  (gounthar/xcpng-riscv64-stack#449)
 
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.4.git8c1ccca63a
 - xen-tools: mark xencommons, xendomains, xl.conf and oxenstored.conf

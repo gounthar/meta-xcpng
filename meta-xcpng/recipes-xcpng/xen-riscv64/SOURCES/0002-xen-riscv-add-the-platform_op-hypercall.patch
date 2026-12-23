@@ -1,0 +1,135 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 22 Dec 2026 23:37:04 +0100
+Subject: [PATCH 1/2] xen/riscv: add the platform_op hypercall with
+ XENPF_settime64
+
+Xen has no clock of its own to know the date: the hardware domain tells
+it with XENPF_settime64. RISC-V doesn't have the platform_op hypercall,
+so the wallclock Xen hands out to domains stays at zero.
+
+Add it with this one command, as on Arm. system_time counts from the
+start of the calling domain, so add that domain's time offset to get the
+time since Xen's start, which do_settime() wants.
+
+Unlike the Arm version there is no RCU lock on the current domain: it
+can't go away while it makes a hypercall.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ xen/arch/riscv/Makefile             |  1 +
+ xen/arch/riscv/platform_hypercall.c | 75 +++++++++++++++++++++++++++++
+ xen/include/hypercall-defs.c        |  2 +-
+ 3 files changed, 77 insertions(+), 1 deletion(-)
+ create mode 100644 xen/arch/riscv/platform_hypercall.c
+
+diff --git a/xen/arch/riscv/Makefile b/xen/arch/riscv/Makefile
+index 0f900cd117..8778cbe87b 100644
+--- a/xen/arch/riscv/Makefile
++++ b/xen/arch/riscv/Makefile
+@@ -23,6 +23,7 @@ obj-y += mm.o
+ obj-y += mmio.o
+ obj-y += p2m.o
+ obj-y += paging.o
++obj-y += platform_hypercall.o
+ obj-y += pt.o
+ obj-$(CONFIG_RISCV_64) += riscv64/
+ obj-y += sbi.o
+diff --git a/xen/arch/riscv/platform_hypercall.c b/xen/arch/riscv/platform_hypercall.c
+new file mode 100644
+index 0000000000..f1ef232c41
+--- /dev/null
++++ b/xen/arch/riscv/platform_hypercall.c
+@@ -0,0 +1,75 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++/* Hardware platform operations, for use by the domain 0 kernel. */
++
++#include <xen/errno.h>
++#include <xen/guest_access.h>
++#include <xen/hypercall.h>
++#include <xen/sched.h>
++#include <xen/spinlock.h>
++#include <xen/time.h>
++
++#include <public/platform.h>
++
++#include <xsm/xsm.h>
++
++#include <asm/event.h>
++
++static DEFINE_SPINLOCK(xenpf_lock);
++
++long do_platform_op(XEN_GUEST_HANDLE_PARAM(xen_platform_op_t) u_xenpf_op)
++{
++    const struct domain *d = current->domain;
++    struct xen_platform_op op;
++    long ret;
++
++    if ( copy_from_guest(&op, u_xenpf_op, 1) )
++        return -EFAULT;
++
++    if ( op.interface_version != XENPF_INTERFACE_VERSION )
++        return -EACCES;
++
++    ret = xsm_platform_op(XSM_PRIV, op.cmd);
++    if ( ret )
++        return ret;
++
++    while ( !spin_trylock(&xenpf_lock) )
++        if ( hypercall_preempt_check() )
++            return hypercall_create_continuation(
++                __HYPERVISOR_platform_op, "h", u_xenpf_op);
++
++    switch ( op.cmd )
++    {
++    case XENPF_settime64:
++        if ( op.u.settime64.mbz )
++        {
++            ret = -EINVAL;
++            break;
++        }
++
++        /*
++         * system_time counts from the domain's start, do_settime() wants it
++         * from Xen's.
++         */
++        do_settime(op.u.settime64.secs, op.u.settime64.nsecs,
++                   op.u.settime64.system_time + SECONDS(d->time_offset.seconds));
++        break;
++
++    default:
++        ret = -ENOSYS;
++        break;
++    }
++
++    spin_unlock(&xenpf_lock);
++
++    return ret;
++}
++
++/*
++ * Local variables:
++ * mode: C
++ * c-file-style: "BSD"
++ * c-basic-offset: 4
++ * indent-tabs-mode: nil
++ * End:
++ */
+diff --git a/xen/include/hypercall-defs.c b/xen/include/hypercall-defs.c
+index 1bd883efb4..29e2dbb52a 100644
+--- a/xen/include/hypercall-defs.c
++++ b/xen/include/hypercall-defs.c
+@@ -243,7 +243,7 @@ set_callbacks                      compat   do       -        -        -      -
+ fpu_taskswitch                     do       do       -        -        -      -
+ sched_op_compat                    do       do       -        -        dep    -
+ #ifndef CONFIG_PV_SHIM_EXCLUSIVE
+-platform_op                        compat   do       compat   do       do     -
++platform_op                        compat   do       compat   do       do     do
+ #endif
+ set_debugreg                       do       do       -        -        -      -
+ get_debugreg                       do       do       -        -        -      -
+-- 
+2.47.3
+
+

@@ -1,0 +1,64 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Wed, 23 Dec 2026 03:28:17 +0100
+Subject: [PATCH 2/2] xen/riscv: give domains a wallclock
+
+The shared info page tells a guest what time it was when the domain
+started. RISC-V never fills it in, so a guest only gets a date if the
+hardware domain happens to set the time again while the guest runs.
+
+Fill it in when the domain is first unpaused. The time offset is the
+time from Xen's start to the domain's start, because a guest adds its
+own uptime to the wallclock to get the date. Arm takes that time when it
+creates the domain, in domain_vtimer_init(). Doing the same here left a
+guest's date late by the time the toolstack needs to build it: 16 s on
+QEMU. It also lost the whole offset, because xenguest sets it to 0 for
+an HVM or PVH guest before the first unpause. Adding to the offset at
+the first unpause covers both, and keeps an offset that the toolstack
+asks for.
+
+Also update the page when the toolstack changes the offset, which was
+left as a comment.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ xen/arch/riscv/domain.c | 9 ++++++++-
+ xen/arch/riscv/time.c   | 2 +-
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/riscv/domain.c b/xen/arch/riscv/domain.c
+index 7584b72205..dc02bd59b3 100644
+--- a/xen/arch/riscv/domain.c
++++ b/xen/arch/riscv/domain.c
+@@ -1047,7 +1047,14 @@ static bool vcpu_can_access_vsiselect(const struct vcpu *v)
+ 
+ void arch_domain_creation_finished(struct domain *d)
+ {
+-    /* Nothing to do */
++    /*
++     * The shared info holds the wallclock time at the domain's start, to
++     * which the guest adds its own uptime. Creating a domain takes a while,
++     * so count from here, when it first runs. The toolstack may have set an
++     * offset of its own before: keep it.
++     */
++    d->time_offset.seconds += NOW() / SECONDS(1);
++    update_domain_wallclock_time(d);
+ }
+ 
+ void dump_pageframe_info(struct domain *d)
+diff --git a/xen/arch/riscv/time.c b/xen/arch/riscv/time.c
+index df7ff37033..4c57c22139 100644
+--- a/xen/arch/riscv/time.c
++++ b/xen/arch/riscv/time.c
+@@ -72,7 +72,7 @@ void domain_set_time_offset(struct domain *d, int64_t time_offset_seconds)
+ {
+     d->time_offset.seconds = time_offset_seconds;
+     d->time_offset.set = true;
+-    /* XXX update guest visible wallclock time */
++    update_domain_wallclock_time(d);
+ }
+ 
+ int reprogram_timer(s_time_t timeout)
+-- 
+2.47.3
+

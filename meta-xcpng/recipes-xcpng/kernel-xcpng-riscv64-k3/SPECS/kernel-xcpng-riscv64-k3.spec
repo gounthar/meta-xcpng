@@ -42,6 +42,9 @@ BuildRequires: findutils
 
 Requires: %{name}-core = %{version}-%{release}
 Provides: kernel-uname-r = %{uname}
+# xcp-ng-deps requires the generic kernel by name. On a K3 this is the kernel:
+# a repository for the board has this package and not the other one.
+Provides: kernel-xcpng-riscv64 = %{version}-%{release}
 
 %description
 Linux 6.18 from SpacemiT's tree with the RISC-V Xen dom0 support, for boards

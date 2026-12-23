@@ -9,10 +9,11 @@
 
 %global rev 0a38ef582099
 %global krel 0.k3.20261223.git%{rev}
-%global pkgrel 1
-# With the package's release in it, so that two releases of the package have
+%global pkgrel 2
+# The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
-%global uname %{version}-%{krel}.%{pkgrel}.riscv64
+%global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
+%global uname %{version}-%{klocal}
 %global debug_package %{nil}
 
 Name:    kernel-xcpng-riscv64-k3
@@ -81,7 +82,7 @@ grep '^CONFIG_' %{SOURCE2} | while IFS= read -r o; do
 done > server.config
 scripts/kconfig/merge_config.sh -m -O . .config server.config
 scripts/config --file .config -d RISCV_PMU_LEGACY \
-  --set-str LOCALVERSION "-%{krel}.%{pkgrel}.riscv64" -d LOCALVERSION_AUTO \
+  --set-str LOCALVERSION "-%{klocal}" -d LOCALVERSION_AUTO \
   -e DEBUG_INFO_NONE
 %{__make} olddefconfig
 # olddefconfig drops an option whose dependencies are not met, silently
@@ -105,6 +106,12 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 
 %post core
 /sbin/depmod -a %{uname}
+# "rpm -U" removes the old kernel's initrd before %%posttrans can see it
+for i in /boot/initrd-*.img; do
+  [ -e "$i" ] || break
+  mkdir -p /var/lib/rpm-state && : > /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd
+  break
+done
 
 # /boot/vmlinuz-xcpng is the stable name that the boot setup reads
 # (xen-efi-update, the boot script of the dom0 disk). No package can own it,
@@ -112,21 +119,23 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 #
 # A host that starts with an initrd needs one for this kernel. The installer
 # and the K3 image make their own, so do nothing where there is none yet.
+# Without its initrd, the new kernel doesn't take the link from a good one.
 %posttrans core
-ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
-for i in /boot/initrd-*.img; do
-  [ -e "$i" ] || break
+if [ -e /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd ]; then
+  rm -f /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd
   n=/boot/initrd-%{uname}.img
   if command -v dracut >/dev/null && dracut -f "$n.new" %{uname}; then
     mv -f "$n.new" "$n"
   else
     rm -f "$n.new"
-    echo "%{name}: no new initrd: run dracut -f $n %{uname} before the next start" >&2
+    echo "%{name}: no new initrd. Run: dracut -f $n %{uname} && ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng, then xen-efi-update if the host has it" >&2
+    [ ! -e /boot/vmlinuz-xcpng ] || exit 0
   fi
-  break
-done
+fi
+ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 
-# When the kernel behind the link goes away, use the newest one left
+# When the kernel behind the link goes away, use the newest one left, or the
+# newest one with an initrd if there are any
 %postun core
 # depmod's files belong to no package. A reinstall still has the kernel here.
 [ -e /boot/vmlinuz-%{uname} ] || {
@@ -134,7 +143,12 @@ done
   rmdir /lib/modules/%{uname} 2>/dev/null || :
 }
 [ -e /boot/vmlinuz-xcpng ] || {
-  k=$(ls /boot | grep '^vmlinuz-[0-9]' | sort -V | tail -1)
+  k= i=
+  for f in $(ls /boot | grep '^vmlinuz-[0-9.]*-0\.k3\.' | sort -V); do
+    k=$f
+    [ ! -e "/boot/initrd-${f#vmlinuz-}.img" ] || i=$f
+  done
+  k=${i:-$k}
   if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
 }
 
@@ -144,9 +158,12 @@ done
 /boot/vmlinuz-%{uname}
 /boot/System.map-%{uname}
 /boot/config-%{uname}
-%ghost /boot/initrd-%{uname}.img
+%ghost %attr(0600,root,root) /boot/initrd-%{uname}.img
 /lib/modules/%{uname}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.2
+- Take the install scripts of kernel-xcpng-riscv64 release 11
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.1
 - First package (gounthar/xcpng-riscv64-stack#460)

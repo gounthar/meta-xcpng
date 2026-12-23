@@ -20,12 +20,15 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global uname %{version}-%{krel}.riscv64
+%global pkgrel 10
+# With the package's release in it, so that two releases of the package have
+# their own files and can be installed together
+%global uname %{version}-%{krel}.%{pkgrel}.riscv64
 %global debug_package %{nil}
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
-Release: %{krel}.9%{?dist}
+Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
 URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
@@ -66,7 +69,7 @@ BuildRequires: gzip
 BuildRequires: diffutils
 BuildRequires: findutils
 
-Requires(post): kmod
+Requires: %{name}-core = %{version}-%{release}
 Provides: kernel-uname-r = %{uname}
 
 %description
@@ -74,6 +77,22 @@ Linux 6.18 with the RISC-V Xen guest and dom0 support of the
 linux-xen-riscv tree, configured for the dom0 of XCP-ng on RISC-V. Xen
 loads it as the dom0 kernel. Experimental: for the XCP-ng on RISC-V work,
 not for production.
+
+This package has no files: it pulls in the current kernel.
+
+# The kernel itself is in a package of its own, as in Fedora. dnf can only keep
+# several releases of a package if the installed one is marked for that too, and
+# releases up to 9 of %%{name} aren't: "dnf upgrade" would refuse the update.
+%package core
+Summary: Linux kernel for a Xen dom0 on riscv64 (experimental), the files
+Requires(post): kmod
+Provides: kernel-uname-r = %{uname}
+# dnf then installs a new release next to the old ones and keeps the last three
+Provides: installonlypkg(kernel)
+
+%description core
+The kernel and the modules of %{name}. Several releases can be installed
+together, so that a host can go back to the one before.
 
 %prep
 %setup -q -n linux-xen-riscv64-%{rev}
@@ -94,7 +113,7 @@ scripts/kconfig/merge_config.sh -m -O . .config %{SOURCE2} %{SOURCE3}
 # The legacy PMU driver reads the cycle counter, which Xen keeps closed: perf
 # would panic the kernel (gounthar/xcpng-riscv64-stack#377)
 scripts/config --file .config -d RISCV_PMU_LEGACY \
-  --set-str LOCALVERSION "-%{krel}.riscv64" -d LOCALVERSION_AUTO \
+  --set-str LOCALVERSION "-%{krel}.%{pkgrel}.riscv64" -d LOCALVERSION_AUTO \
   -d DEBUG_INFO_DWARF5 -d DEBUG_INFO_DWARF4 -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT \
   -e DEBUG_INFO_NONE \
   -e INPUT_MISC -e INPUT_XEN_KBDDEV_FRONTEND
@@ -111,20 +130,21 @@ install -d -m 755 %{buildroot}/boot
 install -m 644 arch/riscv/boot/Image.gz %{buildroot}/boot/vmlinuz-%{uname}
 install -m 644 System.map %{buildroot}/boot/System.map-%{uname}
 install -m 644 .config %{buildroot}/boot/config-%{uname}
-# Stable name for the U-Boot boot script on the dom0 disk, as the x86
-# kernel.spec ships /boot/vmlinuz-<short>-xen
-ln -s vmlinuz-%{uname} %{buildroot}/boot/vmlinuz-xcpng
+touch %{buildroot}/boot/initrd-%{uname}.img
 %{__make} INSTALL_MOD_PATH=%{buildroot} INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
 rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/source
 
-%post
+%post core
 /sbin/depmod -a %{uname}
 
-# A host that starts with an initrd needs one for this kernel, or a new one
-# when the kernel keeps its version. The installer and the K3 image make
-# their own, so do nothing where there is none yet. In %%posttrans, because
-# the old package is gone by then. On failure the old initrd stays.
-%posttrans
+# /boot/vmlinuz-xcpng is the stable name that the boot setup reads
+# (xen-efi-update, the boot script of the dom0 disk). No package can own it,
+# since several releases are installed together. The last one installed gets it.
+#
+# A host that starts with an initrd needs one for this kernel. The installer
+# and the K3 image make their own, so do nothing where there is none yet.
+%posttrans core
+ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 for i in /boot/initrd-*.img; do
   [ -e "$i" ] || break
   n=/boot/initrd-%{uname}.img
@@ -137,14 +157,34 @@ for i in /boot/initrd-*.img; do
   break
 done
 
+# When the kernel behind the link goes away, use the newest one left
+%postun core
+# depmod's files belong to no package. A reinstall still has the kernel here.
+[ -e /boot/vmlinuz-%{uname} ] || {
+  rm -f /lib/modules/%{uname}/modules.*
+  rmdir /lib/modules/%{uname} 2>/dev/null || :
+}
+[ -e /boot/vmlinuz-xcpng ] || {
+  k=$(ls /boot | grep '^vmlinuz-[0-9]' | sort -V | tail -1)
+  if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
+}
+
 %files
+
+%files core
 /boot/vmlinuz-%{uname}
 /boot/System.map-%{uname}
 /boot/config-%{uname}
-/boot/vmlinuz-xcpng
+%ghost /boot/initrd-%{uname}.img
 /lib/modules/%{uname}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.10
+- Put the package's release in the kernel's version, and move the kernel to
+  a -core package of which dnf keeps the last three, so that an update no
+  longer overwrites the running kernel
+  (gounthar/xcpng-riscv64-stack#448)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-%{krel}.9
 - Build the DesignWare PCIe platform driver: without it a V100 finds none
   of its PCIe devices, the root disk included

@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.43.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.44.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -1701,6 +1701,9 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.44
+- Rebuild against Xen 4.23.0-0.riscv64.20261217.5
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.43
 - Require sm again, and our kernel instead of any kernel, so that a host
   installed with dnf has storage and one kernel (gounthar/xcpng-riscv64-stack#441)

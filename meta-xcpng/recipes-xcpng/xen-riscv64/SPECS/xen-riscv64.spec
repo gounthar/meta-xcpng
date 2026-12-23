@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.3.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.4.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -191,6 +191,16 @@ cat %{_builddir}/devel.files %{_builddir}/dom0-libs.files %{_builddir}/dom0-libs
 # Empty directories install-tools creates (/var/lib/xen for the libxl
 # lock file, /var/log/xen...): not matched by the file lists above
 find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >> %{_builddir}/tools.files
+# libfsimage loads its plugins from one directory per filesystem. Own the
+# directories, or an upgrade that renames one leaves the old one behind.
+find .%{_libdir}/xenfsimage -type d | sed 's|^\.|%%dir |' >> %{_builddir}/tools.files
+# Settings the admin edits. xen.spec marks most of them %%config; noreplace,
+# so that an upgrade does not switch a running host back to the defaults.
+for f in %{_sysconfdir}/sysconfig/xencommons %{_sysconfdir}/sysconfig/xendomains \
+         %{_sysconfdir}/xen/xl.conf %{_sysconfdir}/xen/oxenstored.conf; do
+    grep -qxF "$f" %{_builddir}/tools.files || { echo "$f is not installed"; exit 1; }
+    sed -i "s|^$f\$|%%config(noreplace) $f|" %{_builddir}/tools.files
+done
 
 %files hypervisor
 /boot/xen-%{version}-%{release}
@@ -208,6 +218,13 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.4.git8c1ccca63a
+- xen-tools: mark xencommons, xendomains, xl.conf and oxenstored.conf
+  %%config(noreplace), so that an upgrade keeps local edits
+  (gounthar/xcpng-riscv64-stack#412)
+- xen-tools: own the libfsimage plugin directories
+  (gounthar/xcpng-riscv64-stack#417)
+
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.3.git8c1ccca63a
 - pygrub: return the unprivileged child's exit code, so that a disk with
   nothing to boot gives pygrub's own error message

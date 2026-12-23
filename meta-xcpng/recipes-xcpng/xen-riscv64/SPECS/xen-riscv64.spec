@@ -131,10 +131,10 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 export XEN_TARGET_ARCH=riscv64
 export PYTHON=%{__python3}
 # --with-xenstored=xenstored: the default the upstream units launch
-# (launch-xenstore, XENSTORED in /etc/sysconfig/xencommons). In daemon
-# mode under systemd the unit waits for READY=1, which this oxenstored
-# never sends: xenstored.service fails with result 'protocol' and its
-# cgroup, oxenstored included, is killed. The C xenstored notifies.
+# (launch-xenstore, XENSTORED in /etc/sysconfig/xencommons). Not
+# oxenstored, as on x86: it always binds to domain 0, but our dom0 is
+# domain 1, so it exits with "evtchn bind_interdomain failed". The C
+# xenstored looks its own domain up (gounthar/xcpng-riscv64-stack#376).
 # oxenstored is still built and shipped.
 %configure --enable-ocamltools \
            --enable-systemd \

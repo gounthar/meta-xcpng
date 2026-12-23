@@ -25,7 +25,7 @@
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
-Release: %{krel}.8%{?dist}
+Release: %{krel}.9%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
 URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
@@ -128,6 +128,13 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 /lib/modules/%{uname}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-%{krel}.9
+- Build the DesignWare PCIe platform driver: without it a V100 finds none
+  of its PCIe devices, the root disk included
+- Load xz-compressed firmware, as linux-firmware ships it: the E810 driver
+  did not find its DDP package
+  (gounthar/xcpng-riscv64-stack#437)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.8
 - Make the package usable as the dom0 kernel of a SpacemiT V100: DMA
   through swiotlb-xen, so a PCIe device can reach granted guest pages;

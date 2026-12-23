@@ -51,7 +51,7 @@ ln -s /opt/xensource/libexec/xcp-featured %{buildroot}/opt/xensource/libexec/v6d
 
 %changelog
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com>
-- Rebuild against xapi 26.4.0-0.riscv64.20261006.44
+- Rebuild against xapi 26.4.0-0.riscv64.20261006.45
 
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com>
 - Rebuild against xapi 26.4.0-0.riscv64.20261006.43

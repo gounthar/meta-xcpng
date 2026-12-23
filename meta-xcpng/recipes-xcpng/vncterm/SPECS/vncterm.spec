@@ -1,7 +1,6 @@
-# riscv64 copy of xcp-ng-rpms/vncterm (383229b): no Requires: qemu (no device
-# model on RISC-V; vncterm still needs a qemu en-us keymap, which the dom0
-# provides), and BuildRequires xen-dom0-libs-devel, the package that
-# provides xen-libs-devel in xen-riscv64 (BitBake does not map Provides:).
+# riscv64 copy of xcp-ng-rpms/vncterm (383229b): BuildRequires
+# xen-dom0-libs-devel, the package that provides xen-libs-devel in
+# xen-riscv64 (BitBake does not map Provides:).
 # Patch0 adds -g/--geometry COLSxLINES; the default stays 80x24.
 # Patch2 draws the nearest glyph for characters the font lacks, instead of ?.
 # Patch1 lets AltGr characters (AZERTY | \ { } [ ] @ # ~) reach the text console.
@@ -10,7 +9,7 @@
 Summary: vncterm tty to vnc utility
 Name: vncterm
 Version: 10.2.2
-Release: 15%{?xsrel}%{?dist}
+Release: 16%{?xsrel}%{?dist}
 License: GPL
 Group: System/Hypervisor
 Source0: vncterm-10.2.2.tar.gz
@@ -21,6 +20,8 @@ BuildRequires: xen-dom0-libs-devel
 BuildRequires: systemd
 BuildRequires: gcc
 %{?_cov_buildrequires}
+# For its keymaps, without which vncterm does not start
+Requires: qemu
 Requires(pre): shadow-utils
 Requires(post): systemd
 Requires(preun): systemd
@@ -85,6 +86,10 @@ grep -xq 'pts/0' /etc/securetty || echo 'pts/0' >>/etc/securetty
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com>
+- Require qemu again: without its keymaps vncterm does not start
+  (gounthar/xcpng-riscv64-stack#452)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com>
 - Rebuild against Xen 4.23.0-0.riscv64.20261217.5
 

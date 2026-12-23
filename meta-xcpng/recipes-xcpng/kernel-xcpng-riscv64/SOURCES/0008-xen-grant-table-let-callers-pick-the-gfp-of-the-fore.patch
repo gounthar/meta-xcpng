@@ -1,0 +1,318 @@
+From 8a72f4fc65fde10919d52aa966d79224d1c67782 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 8 Dec 2026 21:37:15 +0100
+Subject: [PATCH 4/4] xen/grant-table: let callers pick the gfp of the foreign
+ p2m allocation
+
+On arm, and on riscv which copies it, set_foreign_p2m_mapping() records
+each mapped grant in an rb-tree, with a node from kzalloc(GFP_NOWAIT).
+When that allocation fails, the grant is unmapped again and its slot
+reports GNTST_general_error. Nothing is logged: GFP_NOWAIT carries
+__GFP_NOWARN.
+
+blkback then rejects the whole request ("invalid buffer -- could not
+remap it") and the guest sees an I/O error. Seen on a direct-mapped riscv
+dom0 (SpacemiT V100, 957 MB) under guest disk load: with the
+allocation instrumented, both failures caught were a failed kzalloc for
+the same pfn the rejected segment used. Without this patch, 3 of 10
+guest starts hit it within three 256 MB write/read rounds.
+
+With this patch, on the same board and Xen: 13 guest starts, 117 of 117
+files read back intact, no rejected map and no failed p2m allocation,
+while dom0 still logged GFP_ATOMIC page allocation failures elsewhere.
+Not compile-tested on arm64; x86 Xen objects build.
+
+GFP_NOWAIT has been there since the p2m tree was added in 2013, with no
+reason given. It suits netback, which maps from NAPI and cannot sleep,
+but blkback maps from its kthread and can afford to reclaim.
+
+Add gnttab_map_refs_gfp() and pass the gfp down through
+set_foreign_p2m_mapping() on arm, riscv and x86 (x86 ignores it). blkback
+uses GFP_NOIO, so reclaim cannot recurse into block I/O.
+gnttab_map_refs() keeps GFP_NOWAIT, so no other caller changes.
+
+Not done here: scsiback, gntdev and the pgdir shared buffer also map
+from sleepable context and could pass GFP_KERNEL later.
+
+Rejected: GFP_ATOMIC everywhere only makes the failure rarer (the same
+dom0 logged GFP_ATOMIC page allocation failures under this load); a
+retry loop in blkback hides the cause; dropping the tree is not possible,
+since swiotlb-xen needs pfn_to_bfn() of foreign pages.
+
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/arm/xen/p2m.c                  | 22 ++++++++++++++++------
+ arch/riscv/xen/p2m.c                | 22 ++++++++++++++++------
+ arch/x86/include/asm/xen/page.h     |  5 +++--
+ arch/x86/xen/p2m.c                  |  2 +-
+ drivers/block/xen-blkback/blkback.c |  3 ++-
+ drivers/xen/grant-table.c           | 24 ++++++++++++++++++++----
+ include/xen/arm/page.h              |  3 ++-
+ include/xen/grant_table.h           |  3 +++
+ include/xen/riscv/page.h            |  3 ++-
+ 9 files changed, 65 insertions(+), 22 deletions(-)
+
+diff --git a/arch/arm/xen/p2m.c b/arch/arm/xen/p2m.c
+index 9da57a5b81c7..538a830c6f20 100644
+--- a/arch/arm/xen/p2m.c
++++ b/arch/arm/xen/p2m.c
+@@ -88,9 +88,12 @@ unsigned long __pfn_to_mfn(unsigned long pfn)
+ }
+ EXPORT_SYMBOL_GPL(__pfn_to_mfn);
+ 
++static bool p2m_set_multi_gfp(unsigned long pfn, unsigned long mfn,
++			      unsigned long nr_pages, gfp_t gfp);
++
+ int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 			    struct gnttab_map_grant_ref *kmap_ops,
+-			    struct page **pages, unsigned int count)
++			    struct page **pages, unsigned int count, gfp_t gfp)
+ {
+ 	int i;
+ 
+@@ -100,8 +103,9 @@ int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 
+ 		if (map_ops[i].status)
+ 			continue;
+-		if (likely(set_phys_to_machine(map_ops[i].host_addr >> XEN_PAGE_SHIFT,
+-				    map_ops[i].dev_bus_addr >> XEN_PAGE_SHIFT)))
++		if (likely(p2m_set_multi_gfp(map_ops[i].host_addr >> XEN_PAGE_SHIFT,
++				    map_ops[i].dev_bus_addr >> XEN_PAGE_SHIFT,
++				    1, gfp)))
+ 			continue;
+ 
+ 		/*
+@@ -147,8 +151,8 @@ int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
+ 	return 0;
+ }
+ 
+-bool __set_phys_to_machine_multi(unsigned long pfn,
+-		unsigned long mfn, unsigned long nr_pages)
++static bool p2m_set_multi_gfp(unsigned long pfn, unsigned long mfn,
++			      unsigned long nr_pages, gfp_t gfp)
+ {
+ 	int rc;
+ 	unsigned long irqflags;
+@@ -176,7 +180,7 @@ bool __set_phys_to_machine_multi(unsigned long pfn,
+ 		return true;
+ 	}
+ 
+-	p2m_entry = kzalloc(sizeof(*p2m_entry), GFP_NOWAIT);
++	p2m_entry = kzalloc(sizeof(*p2m_entry), gfp);
+ 	if (!p2m_entry)
+ 		return false;
+ 
+@@ -194,6 +198,12 @@ bool __set_phys_to_machine_multi(unsigned long pfn,
+ 	write_unlock_irqrestore(&p2m_lock, irqflags);
+ 	return true;
+ }
++
++bool __set_phys_to_machine_multi(unsigned long pfn,
++		unsigned long mfn, unsigned long nr_pages)
++{
++	return p2m_set_multi_gfp(pfn, mfn, nr_pages, GFP_NOWAIT);
++}
+ EXPORT_SYMBOL_GPL(__set_phys_to_machine_multi);
+ 
+ bool __set_phys_to_machine(unsigned long pfn, unsigned long mfn)
+diff --git a/arch/riscv/xen/p2m.c b/arch/riscv/xen/p2m.c
+index 9da57a5b81c7..538a830c6f20 100644
+--- a/arch/riscv/xen/p2m.c
++++ b/arch/riscv/xen/p2m.c
+@@ -88,9 +88,12 @@ unsigned long __pfn_to_mfn(unsigned long pfn)
+ }
+ EXPORT_SYMBOL_GPL(__pfn_to_mfn);
+ 
++static bool p2m_set_multi_gfp(unsigned long pfn, unsigned long mfn,
++			      unsigned long nr_pages, gfp_t gfp);
++
+ int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 			    struct gnttab_map_grant_ref *kmap_ops,
+-			    struct page **pages, unsigned int count)
++			    struct page **pages, unsigned int count, gfp_t gfp)
+ {
+ 	int i;
+ 
+@@ -100,8 +103,9 @@ int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 
+ 		if (map_ops[i].status)
+ 			continue;
+-		if (likely(set_phys_to_machine(map_ops[i].host_addr >> XEN_PAGE_SHIFT,
+-				    map_ops[i].dev_bus_addr >> XEN_PAGE_SHIFT)))
++		if (likely(p2m_set_multi_gfp(map_ops[i].host_addr >> XEN_PAGE_SHIFT,
++				    map_ops[i].dev_bus_addr >> XEN_PAGE_SHIFT,
++				    1, gfp)))
+ 			continue;
+ 
+ 		/*
+@@ -147,8 +151,8 @@ int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
+ 	return 0;
+ }
+ 
+-bool __set_phys_to_machine_multi(unsigned long pfn,
+-		unsigned long mfn, unsigned long nr_pages)
++static bool p2m_set_multi_gfp(unsigned long pfn, unsigned long mfn,
++			      unsigned long nr_pages, gfp_t gfp)
+ {
+ 	int rc;
+ 	unsigned long irqflags;
+@@ -176,7 +180,7 @@ bool __set_phys_to_machine_multi(unsigned long pfn,
+ 		return true;
+ 	}
+ 
+-	p2m_entry = kzalloc(sizeof(*p2m_entry), GFP_NOWAIT);
++	p2m_entry = kzalloc(sizeof(*p2m_entry), gfp);
+ 	if (!p2m_entry)
+ 		return false;
+ 
+@@ -194,6 +198,12 @@ bool __set_phys_to_machine_multi(unsigned long pfn,
+ 	write_unlock_irqrestore(&p2m_lock, irqflags);
+ 	return true;
+ }
++
++bool __set_phys_to_machine_multi(unsigned long pfn,
++		unsigned long mfn, unsigned long nr_pages)
++{
++	return p2m_set_multi_gfp(pfn, mfn, nr_pages, GFP_NOWAIT);
++}
+ EXPORT_SYMBOL_GPL(__set_phys_to_machine_multi);
+ 
+ bool __set_phys_to_machine(unsigned long pfn, unsigned long mfn)
+diff --git a/arch/x86/include/asm/xen/page.h b/arch/x86/include/asm/xen/page.h
+index 59f642a94b9d..5a6ccc7f1d7d 100644
+--- a/arch/x86/include/asm/xen/page.h
++++ b/arch/x86/include/asm/xen/page.h
+@@ -64,7 +64,8 @@ extern unsigned long __init set_phys_range_identity(unsigned long pfn_s,
+ #ifdef CONFIG_XEN_PV
+ extern int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 				   struct gnttab_map_grant_ref *kmap_ops,
+-				   struct page **pages, unsigned int count);
++				   struct page **pages, unsigned int count,
++				   gfp_t gfp);
+ extern int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
+ 				     struct gnttab_unmap_grant_ref *kunmap_ops,
+ 				     struct page **pages, unsigned int count);
+@@ -72,7 +73,7 @@ extern int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
+ static inline int
+ set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 			struct gnttab_map_grant_ref *kmap_ops,
+-			struct page **pages, unsigned int count)
++			struct page **pages, unsigned int count, gfp_t gfp)
+ {
+ 	return 0;
+ }
+diff --git a/arch/x86/xen/p2m.c b/arch/x86/xen/p2m.c
+index 2dd12b61a230..57df694daa35 100644
+--- a/arch/x86/xen/p2m.c
++++ b/arch/x86/xen/p2m.c
+@@ -681,7 +681,7 @@ bool set_phys_to_machine(unsigned long pfn, unsigned long mfn)
+ 
+ int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 			    struct gnttab_map_grant_ref *kmap_ops,
+-			    struct page **pages, unsigned int count)
++			    struct page **pages, unsigned int count, gfp_t gfp)
+ {
+ 	int i, ret = 0;
+ 	pte_t *pte;
+diff --git a/drivers/block/xen-blkback/blkback.c b/drivers/block/xen-blkback/blkback.c
+index a7c2b04ab943..755d3109004e 100644
+--- a/drivers/block/xen-blkback/blkback.c
++++ b/drivers/block/xen-blkback/blkback.c
+@@ -817,7 +817,8 @@ static int xen_blkbk_map(struct xen_blkif_ring *ring,
+ 	}
+ 
+ 	if (segs_to_map)
+-		ret = gnttab_map_refs(map, NULL, pages_to_gnt, segs_to_map);
++		ret = gnttab_map_refs_gfp(map, NULL, pages_to_gnt,
++					  segs_to_map, GFP_NOIO);
+ 
+ 	/*
+ 	 * Now swizzle the MFN in our domain with the MFN from the other domain
+diff --git a/drivers/xen/grant-table.c b/drivers/xen/grant-table.c
+index 478d2ad725ac..9b0c7b121698 100644
+--- a/drivers/xen/grant-table.c
++++ b/drivers/xen/grant-table.c
+@@ -1242,9 +1242,15 @@ void gnttab_foreach_grant(struct page **pages,
+ 	}
+ }
+ 
+-int gnttab_map_refs(struct gnttab_map_grant_ref *map_ops,
+-		    struct gnttab_map_grant_ref *kmap_ops,
+-		    struct page **pages, unsigned int count)
++/*
++ * Map grants and record them in the p2m. On architectures that track
++ * foreign mappings in an allocated structure (arm, riscv), @gfp is used
++ * for that allocation: a caller that may sleep should pass GFP_KERNEL or
++ * GFP_NOIO, so the allocation can reclaim instead of failing the map.
++ */
++int gnttab_map_refs_gfp(struct gnttab_map_grant_ref *map_ops,
++			struct gnttab_map_grant_ref *kmap_ops,
++			struct page **pages, unsigned int count, gfp_t gfp)
+ {
+ 	int i, ret;
+ 
+@@ -1283,7 +1289,17 @@ int gnttab_map_refs(struct gnttab_map_grant_ref *map_ops,
+ 		}
+ 	}
+ 
+-	return set_foreign_p2m_mapping(map_ops, kmap_ops, pages, count);
++	return set_foreign_p2m_mapping(map_ops, kmap_ops, pages, count, gfp);
++}
++EXPORT_SYMBOL_GPL(gnttab_map_refs_gfp);
++
++/* For callers that may run in atomic context, such as netback's NAPI poll. */
++int gnttab_map_refs(struct gnttab_map_grant_ref *map_ops,
++		    struct gnttab_map_grant_ref *kmap_ops,
++		    struct page **pages, unsigned int count)
++{
++	return gnttab_map_refs_gfp(map_ops, kmap_ops, pages, count,
++				   GFP_NOWAIT);
+ }
+ EXPORT_SYMBOL_GPL(gnttab_map_refs);
+ 
+diff --git a/include/xen/arm/page.h b/include/xen/arm/page.h
+index e5c84ff28c8b..6b2ff3826cb5 100644
+--- a/include/xen/arm/page.h
++++ b/include/xen/arm/page.h
+@@ -94,7 +94,8 @@ static inline xmaddr_t arbitrary_virt_to_machine(void *vaddr)
+ 
+ extern int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 				   struct gnttab_map_grant_ref *kmap_ops,
+-				   struct page **pages, unsigned int count);
++				   struct page **pages, unsigned int count,
++				   gfp_t gfp);
+ 
+ extern int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
+ 				     struct gnttab_unmap_grant_ref *kunmap_ops,
+diff --git a/include/xen/grant_table.h b/include/xen/grant_table.h
+index 69ac6d80a006..bae1f54d786f 100644
+--- a/include/xen/grant_table.h
++++ b/include/xen/grant_table.h
+@@ -255,6 +255,9 @@ void gnttab_pages_clear_private(int nr_pages, struct page **pages);
+ int gnttab_map_refs(struct gnttab_map_grant_ref *map_ops,
+ 		    struct gnttab_map_grant_ref *kmap_ops,
+ 		    struct page **pages, unsigned int count);
++int gnttab_map_refs_gfp(struct gnttab_map_grant_ref *map_ops,
++			struct gnttab_map_grant_ref *kmap_ops,
++			struct page **pages, unsigned int count, gfp_t gfp);
+ int gnttab_unmap_refs(struct gnttab_unmap_grant_ref *unmap_ops,
+ 		      struct gnttab_unmap_grant_ref *kunmap_ops,
+ 		      struct page **pages, unsigned int count);
+diff --git a/include/xen/riscv/page.h b/include/xen/riscv/page.h
+index 53615c806df2..d79ebbadf191 100644
+--- a/include/xen/riscv/page.h
++++ b/include/xen/riscv/page.h
+@@ -92,7 +92,8 @@ static inline struct xmaddr arbitrary_virt_to_machine(void *vaddr)
+ 
+ extern int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
+ 				   struct gnttab_map_grant_ref *kmap_ops,
+-				   struct page **pages, unsigned int count);
++				   struct page **pages, unsigned int count,
++				   gfp_t gfp);
+ 
+ extern int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
+ 					 struct gnttab_unmap_grant_ref *kunmap_ops,
+-- 
+2.47.3
+

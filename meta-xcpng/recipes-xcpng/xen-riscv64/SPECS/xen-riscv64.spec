@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.6.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.7.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -229,6 +229,10 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.7.git8c1ccca63a
+- Keep a domain's start time when its time offset is set while it runs
+  (gounthar/xcpng-riscv64-stack#455)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.6.git8c1ccca63a
 - Don't store a date in the year 2554 when dom0 sends its uptime as the date,
   before it reads a clock (gounthar/xcpng-riscv64-stack#455)

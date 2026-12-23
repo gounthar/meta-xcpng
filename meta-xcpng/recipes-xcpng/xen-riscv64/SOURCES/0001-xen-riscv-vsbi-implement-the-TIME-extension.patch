@@ -1,0 +1,67 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Wed, 23 Dec 2026 08:43:19 +0100
+Subject: [PATCH] xen/riscv: vsbi: implement the TIME extension
+
+Xen offers guests only the legacy SBI v0.1 set_timer call, and no Sstc.
+A kernel built without SBI v0.1 support, like Debian's (Linux with
+CONFIG_RISCV_SBI_V01 off), then has no way to program its timer. It logs
+"Timer extension is not available in SBI v0.3" and stops early in boot,
+spinning on its vCPU.
+
+Implement the extension. It does what the legacy call does, so a kernel
+that knows both sees no difference.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ xen/arch/riscv/vsbi/Makefile         |  1 +
+ xen/arch/riscv/vsbi/time-extension.c | 27 +++++++++++++++++++++++++++
+ 2 files changed, 28 insertions(+)
+ create mode 100644 xen/arch/riscv/vsbi/time-extension.c
+
+diff --git a/xen/arch/riscv/vsbi/Makefile b/xen/arch/riscv/vsbi/Makefile
+index 4acd5b3b98..b07e31d412 100644
+--- a/xen/arch/riscv/vsbi/Makefile
++++ b/xen/arch/riscv/vsbi/Makefile
+@@ -6,4 +6,5 @@ obj-y += legacy-extension.o
+ obj-y += mpxy-extension.o
+ obj-y += rfence-extension.o
+ obj-y += srst-extension.o
++obj-y += time-extension.o
+ obj-y += xen-extension.o
+diff --git a/xen/arch/riscv/vsbi/time-extension.c b/xen/arch/riscv/vsbi/time-extension.c
+new file mode 100644
+index 0000000000..7fb00219ad
+--- /dev/null
++++ b/xen/arch/riscv/vsbi/time-extension.c
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++
++#include <xen/lib.h>
++#include <xen/sched.h>
++
++#include <asm/current.h>
++#include <asm/sbi.h>
++#include <asm/vsbi.h>
++#include <asm/vtimer.h>
++
++/*
++ * TIME extension: the replacement of the legacy SET_TIMER call. A guest
++ * without Sstc whose kernel lacks SBI v0.1 support (CONFIG_RISCV_SBI_V01 in
++ * Linux, off in Debian's kernel) has no other way to program its timer.
++ */
++static long vsbi_time_ecall_handler(unsigned long eid, unsigned long fid,
++                                    struct cpu_user_regs *regs)
++{
++    if ( fid != SBI_EXT_TIME_SET_TIMER )
++        return SBI_ERR_NOT_SUPPORTED;
++
++    vtimer_set_timer(&current->arch.vtimer, regs->a0);
++
++    return SBI_SUCCESS;
++}
++
++VSBI_EXT(time, SBI_EXT_TIME, SBI_EXT_TIME, vsbi_time_ecall_handler);
+-- 
+2.47.3
+

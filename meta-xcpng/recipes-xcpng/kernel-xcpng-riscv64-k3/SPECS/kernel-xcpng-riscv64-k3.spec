@@ -37,6 +37,8 @@ BuildRequires: openssl-devel
 BuildRequires: elfutils-libelf-devel
 BuildRequires: kmod
 BuildRequires: gzip
+# the modules are compressed with it
+BuildRequires: zstd
 BuildRequires: diffutils
 BuildRequires: findutils
 

@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.42.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.43.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -272,6 +272,7 @@ Requires: openssh-server
 Requires: dracut
 Requires: iproute
 Requires: vmss
+Requires: sm
 Requires: python3-six
 # Requires openssl for certificate and key pair management
 Requires: openssl
@@ -443,7 +444,7 @@ Requires:       xen-dom0-libs
 
 # This dependency is required exclusively to ensure /dev/sm/* disks have
 # +r g=disk permissions
-
+Requires:       sm >= 3.0.12-2
 Requires:       python3-scapy
 %description -n xenopsd
 Simple VM manager for the xapi toolstack.
@@ -465,7 +466,9 @@ Obsoletes:      ocaml-xenops-tools < 21.0.0-1
 # NUMA memory claims v2
 Requires:       xen-dom0-libs
 Requires:       xen-tools
-Requires:       kernel >= 6.6.98-18
+# riscv64: our kernel by name. It doesn't provide "kernel", so that name would
+# pull in the AlmaLinux kernel.
+Requires:       kernel-xcpng-riscv64
 %endif
 
 %description -n xenopsd-xc
@@ -1698,6 +1701,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.43
+- Require sm again, and our kernel instead of any kernel, so that a host
+  installed with dnf has storage and one kernel (gounthar/xcpng-riscv64-stack#441)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.42
 - host-display: don't fail when there is no grub.cfg, so xapi no longer exits
   on its first start of every boot (gounthar/xcpng-riscv64-stack#440)

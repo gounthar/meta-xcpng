@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -49,6 +49,10 @@ done
 %transfiletriggerin -- /boot %{_datadir}/%{name}
 %{_sbindir}/xen-efi-update || :
 
+# Removing the kernel in use moves the link to another one: follow it
+%transfiletriggerpostun -- /boot
+%{_sbindir}/xen-efi-update || :
+
 %files
 %dir %{_datadir}/%{name}
 %{_datadir}/%{name}/xen-efi-loader.efi
@@ -56,5 +60,9 @@ done
 %{_sbindir}/xen-efi-update
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-2
+- xen-efi-update --list and --kernel: go back to an older installed kernel
+  (gounthar/xcpng-riscv64-stack#448)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-1
 - First package (gounthar/xcpng-riscv64-stack#187)

@@ -35,7 +35,6 @@ grants) kept its sha256. All V100 devices are DMA-coherent here, so the
 bounce path for non-coherent devices did not run. The K3 dwmac is
 untested.
 
-Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
  arch/riscv/Kconfig                   |   1 +

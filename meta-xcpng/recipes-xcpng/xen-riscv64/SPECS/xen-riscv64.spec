@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.4.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.7.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -30,6 +30,11 @@ Source1: xen-riscv64.config
 Source2: mkuimage.py
 # Upstream Xen has the same bug (checked on staging, 2026-12-22).
 Patch0: pygrub-return-child-exit-code.patch
+# A timer for guest kernels built without SBI v0.1, like Debian's
+Patch1: 0001-xen-riscv-vsbi-implement-the-TIME-extension.patch
+# The date for guests; dom0's kernel (.8 on) tells Xen the time
+Patch2: 0002-xen-riscv-add-the-platform_op-hypercall.patch
+Patch3: 0003-xen-riscv-give-domains-a-wallclock.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -118,15 +123,18 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %prep
 %setup -q -n xen-riscv64-%{rev}
 %patch -P 0 -p1
+%patch -P 1 -p1
+%patch -P 2 -p1
+%patch -P 3 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
 export PYTHON=%{__python3}
 # --with-xenstored=xenstored: the default the upstream units launch
-# (launch-xenstore, XENSTORED in /etc/sysconfig/xencommons). In daemon
-# mode under systemd the unit waits for READY=1, which this oxenstored
-# never sends: xenstored.service fails with result 'protocol' and its
-# cgroup, oxenstored included, is killed. The C xenstored notifies.
+# (launch-xenstore, XENSTORED in /etc/sysconfig/xencommons). Not
+# oxenstored, as on x86: it always binds to domain 0, but our dom0 is
+# domain 1, so it exits with "evtchn bind_interdomain failed". The C
+# xenstored looks its own domain up (gounthar/xcpng-riscv64-stack#376).
 # oxenstored is still built and shipped.
 %configure --enable-ocamltools \
            --enable-systemd \
@@ -218,6 +226,20 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.7.git8c1ccca63a
+- Keep a domain's start time when its time offset is set while it runs
+  (gounthar/xcpng-riscv64-stack#455)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.6.git8c1ccca63a
+- Don't store a date in the year 2554 when dom0 sends its uptime as the date,
+  before it reads a clock (gounthar/xcpng-riscv64-stack#455)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.5.git8c1ccca63a
+- Offer guests the SBI TIME extension: Debian's stock kernel has no other
+  timer and stopped early in boot (gounthar/xcpng-riscv64-stack#411)
+- Give guests the date, set by dom0 with XENPF_settime64
+  (gounthar/xcpng-riscv64-stack#424)
+
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.4.git8c1ccca63a
 - xen-tools: mark xencommons, xendomains, xl.conf and oxenstored.conf
   %%config(noreplace), so that an upgrade keeps local edits

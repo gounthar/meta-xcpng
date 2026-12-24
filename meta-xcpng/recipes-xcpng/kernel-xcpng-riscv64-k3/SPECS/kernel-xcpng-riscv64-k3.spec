@@ -7,7 +7,7 @@
 # the lab's K3 dom0 runs, with its drivers built in, plus the options that a
 # server expects (Source2, the same file as in kernel-xcpng-riscv64).
 
-%global rev 547951dde648
+%global rev 0a7ef90d3356
 %global krel 0.k3.20261224.git%{rev}
 %global pkgrel 4
 # The package's release, with the +bN of a rebuild, so that any two builds have
@@ -176,7 +176,7 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
-* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git547951dde648.4
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.4
 - Don't take the place of the generic kernel on new hosts: provide its name
   without a version
 - Conflict with releases 9 and older of the generic kernel too
@@ -190,6 +190,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
   QP lists, don't let the filled length of a buffer wrap
 - Video decoder and encoder: check the buffer index in qbuf, always take the
   lock again after a wait
+- Video decoder and encoder: don't follow a pointer from a program, empty the
+  buffer list if streamon fails, lock all private ioctls, free the right
+  pointer after a stream error
 
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.3
 - Take the later fixes of these scripts too: the mark is in /boot next to the

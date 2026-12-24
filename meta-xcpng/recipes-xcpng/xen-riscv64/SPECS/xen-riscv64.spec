@@ -59,8 +59,10 @@ Patch15: 0015-tools-libfsimage-add-zstd-support-to-the-btrfs-reade.patch
 Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-from-t.patch
 Patch17: 0017-tools-libfsimage-check-btrfs-lengths-read-from-the-i.patch
 Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
-# pygrub: the default entry of a grub.cfg that uses blscfg, like Fedora's
-Patch19: 0019-tools-pygrub-read-the-default-boot-loader-entry-with.patch
+# pygrub: two failures on valid grub.cfg files, then the default entry of a
+# grub.cfg that uses blscfg, like Fedora's
+Patch19: 0019-tools-pygrub-fix-two-failures-on-valid-grub2-configu.patch
+Patch20: 0020-tools-pygrub-read-the-default-boot-loader-entry-with.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -168,6 +170,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 17 -p1
 %patch -P 18 -p1
 %patch -P 19 -p1
+%patch -P 20 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64

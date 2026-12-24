@@ -1,0 +1,193 @@
+From e1aa76a15bc70575fa8539cb8a868320b4f6b082 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 12:48:25 +0100
+Subject: [PATCH 20/20] tools/pygrub: read the default boot loader entry with
+ blscfg
+
+Fedora's grub.cfg has no menuentry for Linux. It calls blscfg, which
+reads the entries from files in /boot/loader/entries. pygrub ignored it
+and found no kernel.
+
+libfsimage can't list a directory, but grubenv names the default entry in
+saved_entry. Read that entry and put it where blscfg is. The other
+entries can't be chosen. If the entry can't be used, go on as before.
+
+The guest writes these files, and an entry can use a variable many times,
+so limit the length of the variables and of the command line.
+
+pygrub can only pass one initrd: take the last one that isn't a variable,
+because microcode comes first.
+
+Tested on the stock Fedora 44 riscv64 cloud image, on x86: pygrub
+extracts the kernel and the initrd, and both pass their own checksums.
+The configurations in tools/pygrub/examples give the same result as
+before.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ tools/pygrub/src/GrubConf.py | 79 ++++++++++++++++++++++++++++++++++++
+ tools/pygrub/src/pygrub      | 35 ++++++++++++++++
+ 2 files changed, 114 insertions(+)
+
+diff --git a/tools/pygrub/src/GrubConf.py b/tools/pygrub/src/GrubConf.py
+index d904b061de..dd8c0ac7fc 100644
+--- a/tools/pygrub/src/GrubConf.py
++++ b/tools/pygrub/src/GrubConf.py
+@@ -362,8 +362,76 @@ class Grub2Image(_GrubImage):
+                 'search': None}
+ 
+ class Grub2ConfigFile(_GrubConfigFile):
++    # Longest variable and command line for a boot loader entry. The guest
++    # writes both, and an entry can use a variable many times.
++    BLS_MAX = 4096
++
+     def __init__(self, fn = None):
+         _GrubConfigFile.__init__(self, fn)
++        # Where the boot loader entries go in the list, if blscfg is used
++        self.bls_index = None
++        self.bls_vars = {}
++        self.default_set = False
++
++    def bls_image(self, buf, env):
++        """Return the image that a Boot Loader Specification entry describes.
++        env has the variables of the grubenv file. Raise ValueError if the
++        entry can't be used."""
++        env = dict(env)
++        for (k, v) in self.bls_vars.items():
++            # grub.cfg only has a fallback for kernelopts
++            if k != "kernelopts" or not env.get(k):
++                env[k] = v
++
++        def expand(s):
++            parts = []
++            left = self.BLS_MAX
++            for p in re.split(r"(\$\{\w+\}|\$\w+)", s):
++                if p.startswith("$"):
++                    p = env.get(p.strip("${}"), "")
++                left -= len(p)
++                if left < 0:
++                    raise ValueError("line too long")
++                parts.append(p)
++            return "".join(parts)
++
++        title = kernel = initrd = ""
++        options = []
++        for l in buf.split("\n"):
++            l = l.strip().split(None, 1)
++            if len(l) < 2:
++                continue
++            (key, arg) = l
++            if key == "title":
++                title = arg
++            elif key == "linux":
++                kernel = arg
++            elif key == "options":
++                options.append(arg)
++            elif key == "initrd":
++                # Only one file can be used. Variables are for optional
++                # files, and microcode comes before the real initrd.
++                for f in arg.split():
++                    if f.startswith("$"):
++                        continue
++                    if initrd:
++                        logging.warning("Ignored initrd %s" % (initrd,))
++                    initrd = f
++
++        if not kernel:
++            raise ValueError("no kernel")
++
++        lines = [("linux %s %s" % (kernel, expand(" ".join(options)))).strip()]
++        if initrd:
++            lines.append("initrd " + initrd)
++        return Grub2Image(title or kernel, lines)
++
++    def add_bls_image(self, img):
++        self.images.insert(self.bls_index, img)
++        # The entry is the saved default, so use it unless grub.cfg says
++        # something else
++        if not self.default_set:
++            self.default = str(self.bls_index)
+ 
+     def new_image(self, title, lines):
+         return Grub2Image(title, lines)
+@@ -393,6 +461,11 @@ class Grub2ConfigFile(_GrubConfigFile):
+             if l.startswith('#'):
+                 continue
+ 
++            # variables that boot loader entries use, kernelopts is in an "if"
++            m = re.match(r'set (kernelopts|tuned_params)="(.*)"$', l)
++            if m and len(m.group(2)) <= self.BLS_MAX:
++                self.bls_vars[m.group(1)] = m.group(2)
++
+             # skip function declarations
+             if l.startswith('function'):
+                 in_function = True
+@@ -442,12 +515,18 @@ class Grub2ConfigFile(_GrubConfigFile):
+ 
+             (com, arg) = grub_exact_split(l, 2)
+ 
++            if com == "blscfg":
++                self.bls_index = len(self.images)
++                continue
++
+             if com == "set":
+                 (com,arg) = grub2_handle_set(arg)
+ 
+             if com in self.commands:
+                 if self.commands[com] is not None:
+                     arg_strip = arg.strip()
++                    if com == "set:default":
++                        self.default_set = not arg_strip.startswith("$")
+                     if arg_strip == "${saved_entry}" or arg_strip == "${next_entry}":
+                         logging.warning("grub2's saved_entry/next_entry not supported")
+                         arg_strip = "0"
+diff --git a/tools/pygrub/src/pygrub b/tools/pygrub/src/pygrub
+index 17447c8af3..c809611d2b 100755
+--- a/tools/pygrub/src/pygrub
++++ b/tools/pygrub/src/pygrub
+@@ -610,6 +610,41 @@ class Grub:
+         else:
+             self.cf.parse(buf.decode())
+ 
++        if getattr(self.cf, "bls_index", None) is not None:
++            try:
++                self.read_bls_entry(fs)
++            except (ValueError, IOError) as e:
++                logging.warning("Boot loader entry not used: %s" % (e,))
++
++    def read_bls_entry(self, fs):
++        """Read the default entry of a grub.cfg that uses blscfg. The entries
++        are files in loader/entries. We can't list a directory, so take the
++        one that grubenv names as saved_entry."""
++        def read(fn, size):
++            if not fs.file_exists(fn):
++                raise ValueError("no file %s" % (fn,))
++            data = fs.open_file(fn).read(size)
++            if sys.version_info[0] < 3:
++                return data
++            return data.decode(errors="replace")
++
++        cfg_dir = os.path.dirname(self.cf.filename)
++        # grubenv has a fixed size of 1024 bytes
++        env = dict(l.split("=", 1)
++                   for l in read(cfg_dir + "/grubenv", 4096).split("\n")
++                   if "=" in l and not l.startswith("#"))
++        name = env.get("saved_entry", "")
++        if not name or "/" in name:
++            raise ValueError("no entry name in grubenv")
++
++        fn = "%s/loader/entries/%s.conf" % (os.path.dirname(cfg_dir).rstrip("/"),
++                                            name)
++        img = self.cf.bls_image(read(fn, 16384), env)
++        if not fs.file_exists(img.kernel[1]):
++            raise ValueError("no kernel %s" % (img.kernel[1],))
++        print("Using boot loader entry %s" % (fn,), file=sys.stderr)
++        self.cf.add_bls_image(img)
++
+     def image_index(self):
+         if isinstance(self.cf.default, int):
+             sel = self.cf.default
+-- 
+2.47.3
+

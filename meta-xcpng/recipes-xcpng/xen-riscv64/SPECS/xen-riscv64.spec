@@ -72,6 +72,7 @@ Patch23: 0023-tools-libfsimage-load-the-btrfs-plugin-when-LDFLAGS-.patch
 Patch24: 0024-tools-libfsimage-give-btrfs-the-functions-it-needs-f.patch
 # pygrub: ended when it could not read the first partition
 Patch25: 0025-tools-pygrub-go-on-when-the-first-partition-can-t-be.patch
+Patch26: 0026-tools-pygrub-let-list-entries-fail-when-no-partition.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -185,6 +186,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 23 -p1
 %patch -P 24 -p1
 %patch -P 25 -p1
+%patch -P 26 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -292,8 +294,9 @@ done
 
 %changelog
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.11.git8c1ccca63a
-- pygrub goes on with the next partition when it can't read the first one, and
-  when a btrfs file system is damaged or needs two disks
+- pygrub goes on with the next partition when it can't open the first one
+- pygrub no longer ends with code 127 at a btrfs file system that has a wrong
+  fsid or needs two disks
   (gounthar/xcpng-riscv64-stack#483)
 
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.10.git8c1ccca63a

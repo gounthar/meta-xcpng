@@ -73,6 +73,8 @@ Patch24: 0024-tools-libfsimage-give-btrfs-the-functions-it-needs-f.patch
 # pygrub: ended when it could not read the first partition
 Patch25: 0025-tools-pygrub-go-on-when-the-first-partition-can-t-be.patch
 Patch26: 0026-tools-pygrub-let-list-entries-fail-when-no-partition.patch
+# guests did not see the vector crypto extensions of the host
+Patch27: 0027-xen-riscv-tell-guests-about-the-vector-crypto-extens.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -187,6 +189,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 24 -p1
 %patch -P 25 -p1
 %patch -P 26 -p1
+%patch -P 27 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -298,6 +301,8 @@ done
 - pygrub no longer ends with code 127 at a btrfs file system that has a wrong
   fsid or needs two disks
   (gounthar/xcpng-riscv64-stack#483)
+- Guests see the vector crypto extensions of the host, and AES, SHA-2 and GCM
+  get much faster in them (gounthar/xcpng-riscv64-stack#484)
 
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.10.git8c1ccca63a
 - Remove a stopped guest without starting again from the first page each time

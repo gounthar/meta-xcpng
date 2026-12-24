@@ -105,9 +105,11 @@ scripts/config --file .config -d RISCV_PMU_LEGACY \
   -e DEBUG_INFO_NONE
 %{__make} olddefconfig
 # olddefconfig drops an option whose dependencies are not met, silently. Leave
-# out what depends on the compiler and what we change above.
+# out what depends on the compiler, what we change above, and the vector crypto
+# code (second list): the assembler of EL10, binutils 2.41, can't build it.
 missing=$(grep -h '^CONFIG_' %{SOURCE1} server.config | \
   grep -vE '^CONFIG_(LOCALVERSION|RISCV_PMU_LEGACY|DEBUG_INFO|CC_|GCC_|CLANG_|AS_|LD_|LLD_|RUSTC_|PAHOLE_)' | \
+  grep -vE '^CONFIG_(TOOLCHAIN_HAS_VECTOR_CRYPTO|CRYPTO_(AES|GHASH|SM3|SM4)_RISCV64|CRYPTO_LIB_(CHACHA|SHA256|SHA512)_ARCH|CRYPTO_LIB_SM3|CRYPTO_SM4)=' | \
   grep -vxFf .config || :)
 test -z "$missing" || { echo "options not applied: $missing" >&2; exit 1; }
 if grep -q '^CONFIG_RISCV_PMU_LEGACY=' .config; then echo "RISCV_PMU_LEGACY is still on" >&2; exit 1; fi

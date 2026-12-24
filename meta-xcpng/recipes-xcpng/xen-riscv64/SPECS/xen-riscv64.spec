@@ -59,6 +59,8 @@ Patch15: 0015-tools-libfsimage-add-zstd-support-to-the-btrfs-reade.patch
 Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-from-t.patch
 Patch17: 0017-tools-libfsimage-check-btrfs-lengths-read-from-the-i.patch
 Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
+# pygrub: the default entry of a grub.cfg that uses blscfg, like Fedora's
+Patch19: 0019-tools-pygrub-read-the-default-boot-loader-entry-with.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -165,6 +167,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 16 -p1
 %patch -P 17 -p1
 %patch -P 18 -p1
+%patch -P 19 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -269,6 +272,8 @@ done
 - Remove a stopped guest without starting again from the first page each time
 - pygrub reads btrfs file systems with LZO and zstd compression, and checks
   the lengths it reads from the disk (gounthar/xcpng-riscv64-stack#415)
+- pygrub finds the default entry of Fedora's boot loader configuration
+  (gounthar/xcpng-riscv64-stack#419)
 
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.9.git8c1ccca63a
 - Fix three bugs in the code that changes Xen's page tables: wrong address for

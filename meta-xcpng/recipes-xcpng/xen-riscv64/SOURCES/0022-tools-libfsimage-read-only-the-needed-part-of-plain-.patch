@@ -1,4 +1,4 @@
-From 1586fd64cc7ae1efa4159b62e1e3e1fe5e5712d0 Mon Sep 17 00:00:00 2001
+From a835a363e14a53bf39642827bc8e6f1a1a5cce81 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Thu, 24 Dec 2026 15:22:44 +0100
 Subject: [PATCH 22/22] tools/libfsimage: read only the needed part of plain

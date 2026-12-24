@@ -1,4 +1,4 @@
-From b723d5c39441b09ee5a30e8b1ef77c99f4f528ae Mon Sep 17 00:00:00 2001
+From 87a937f0ed9cb7a60f094e998ee239671744d323 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Thu, 24 Dec 2026 15:22:44 +0100
 Subject: [PATCH 20/22] tools/pygrub: read the default boot loader entry with
@@ -37,7 +37,7 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
  2 files changed, 136 insertions(+)
 
 diff --git a/tools/pygrub/src/GrubConf.py b/tools/pygrub/src/GrubConf.py
-index d904b061de..102f31691d 100644
+index d904b061de..b13c2072a0 100644
 --- a/tools/pygrub/src/GrubConf.py
 +++ b/tools/pygrub/src/GrubConf.py
 @@ -362,8 +362,83 @@ class Grub2Image(_GrubImage):
@@ -132,7 +132,7 @@ index d904b061de..102f31691d 100644
          img = None
          title = ""
          menu_level=0
-@@ -393,6 +469,23 @@ class Grub2ConfigFile(_GrubConfigFile):
+@@ -393,6 +469,22 @@ class Grub2ConfigFile(_GrubConfigFile):
              if l.startswith('#'):
                  continue
  
@@ -144,18 +144,25 @@ index d904b061de..102f31691d 100644
 +            # also in an "if", where the rest of this function ignores it.
 +            # Skip the values for one boot (next_entry) and for failed boots
 +            # (Fedora's 08_fallback_counting).
-+            is_if = l.startswith('if')
-+            if is_if:
-+                if_counter = "boot_counter" in l
++            in_counter = in_if and if_counter or \
++                l.startswith('if') and "boot_counter" in l
 +            for v in re.findall(r"""(?:^|;|\bthen\b|\belse\b)\s*(?:set\s+)?"""
 +                                r"""default=("[^"]*"|'[^']*'|[^\s;#]*)""", l):
-+                if "next_entry}" in v or (if_counter and (in_if or is_if)):
++                if "next_entry}" in v or in_counter:
 +                    continue
 +                self.last_default = v
 +
              # skip function declarations
              if l.startswith('function'):
                  in_function = True
+@@ -403,6 +495,7 @@ class Grub2ConfigFile(_GrubConfigFile):
+                     continue
+ 
+                 in_if = True
++                if_counter = in_counter
+                 continue
+             if in_function or in_if:
+                 if l.startswith('}'):
 @@ -442,6 +535,10 @@ class Grub2ConfigFile(_GrubConfigFile):
  
              (com, arg) = grub_exact_split(l, 2)

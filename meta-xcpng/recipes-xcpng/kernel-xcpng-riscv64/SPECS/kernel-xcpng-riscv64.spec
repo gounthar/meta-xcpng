@@ -26,6 +26,15 @@
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
 %global uname %{version}-%{klocal}
 %global debug_package %{nil}
+# Point /boot/vmlinuz-xcpng to the newest kernel that has an initrd, or to the
+# newest one if none has any. For the scriptlets that can't just take their own.
+%global pick_link k= i= \
+for f in $(ls /boot | grep '^vmlinuz-[0-9.]*-0\\.riscv64\\.' | sort -V); do \
+  k=$f \
+  [ ! -s "/boot/initrd-${f#vmlinuz-}.img" ] || i=$f \
+done \
+k=${i:-$k} \
+if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
@@ -137,10 +146,11 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 
 %post core
 /sbin/depmod -a %{uname}
-# "rpm -U" removes the old kernel's initrd before %%posttrans can see it
+# "rpm -U" removes the old kernel's initrd before %%posttrans can see it. The
+# empty file says that this host starts with one. It is in /boot because the
+# initrd goes there too: a mark in /var could be lost with /boot in order.
 for i in /boot/initrd-*.img; do
-  [ -e "$i" ] || break
-  mkdir -p /var/lib/rpm-state && : > /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd
+  [ ! -e "$i" ] || : > /boot/initrd-%{uname}.img.new
   break
 done
 
@@ -152,23 +162,36 @@ done
 # and the K3 image make their own, so do nothing where there is none yet.
 # Without its initrd, the new kernel doesn't take the link from a good one.
 %posttrans core
-if [ -e /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd ]; then
-  rm -f /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd
-  n=/boot/initrd-%{uname}.img
-  if command -v dracut >/dev/null && dracut -f "$n.new" %{uname}; then
+n=/boot/initrd-%{uname}.img
+initrd=
+for i in "$n.new" /boot/initrd-*.img; do [ ! -e "$i" ] || initrd=1; done
+if [ -n "$initrd" ]; then
+  if command -v dracut >/dev/null && dracut -f "$n.new" %{uname} && [ -s "$n.new" ]; then
     mv -f "$n.new" "$n"
   else
     rm -f "$n.new"
     echo "%{name}: no new initrd. Run: dracut -f $n %{uname} && ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng, then xen-efi-update if the host has it" >&2
-    [ ! -e /boot/vmlinuz-xcpng ] || exit 0
+    l=$(readlink /boot/vmlinuz-xcpng) || l=
+    if [ ! -e /boot/vmlinuz-xcpng ] || [ ! -s "/boot/initrd-${l#vmlinuz-}.img" ]; then
+      %{pick_link}
+    fi
+    exit 0
   fi
 fi
 ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 
-# Release 9 and older own the link. Going back to one of them and forward again
-# removes it, without installing a -core that would make it again.
+# Release 9 and older own the link, so it goes away with them: when one is
+# removed or updated while a -core is installed, and when a host goes back to
+# one and forward again without installing a -core.
+%triggerpostun core -- %{name}
+[ -e /boot/vmlinuz-xcpng ] || {
+  %{pick_link}
+}
+
 %posttrans
-[ -e /boot/vmlinuz-xcpng ] || ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
+[ -e /boot/vmlinuz-xcpng ] || {
+  %{pick_link}
+}
 
 # When the kernel behind the link goes away, use the newest one left, or the
 # newest one with an initrd if there are any
@@ -179,13 +202,7 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
   rmdir /lib/modules/%{uname} 2>/dev/null || :
 }
 [ -e /boot/vmlinuz-xcpng ] || {
-  k= i=
-  for f in $(ls /boot | grep '^vmlinuz-[0-9.]*-0\.riscv64\.' | sort -V); do
-    k=$f
-    [ ! -e "/boot/initrd-${f#vmlinuz-}.img" ] || i=$f
-  done
-  k=${i:-$k}
-  if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
+  %{pick_link}
 }
 
 %files
@@ -201,6 +218,7 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.11
 - Put the +bN of a rebuild in the kernel's version too
 - Keep the initrd with "rpm -U", and don't choose a kernel whose initrd failed
+- Whenever the link has to be made again, prefer a kernel that has its initrd
 - Restore /boot/vmlinuz-xcpng after going back to release 9 and forward again
 
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.10

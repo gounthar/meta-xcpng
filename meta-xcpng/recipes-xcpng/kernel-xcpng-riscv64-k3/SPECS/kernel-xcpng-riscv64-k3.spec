@@ -9,7 +9,7 @@
 
 %global rev 0a7ef90d3356
 %global krel 0.k3.20261224.git%{rev}
-%global pkgrel 4
+%global pkgrel 5
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -35,6 +35,9 @@ URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1224g
 Source0: linux-xen-riscv64-k3-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64-k3.config
 Source2: kernel-xcpng-riscv64-server.config
+
+# A request for many grants in a row could end past the table and stop the kernel
+Patch0:  0001-xen-grants-fix-the-free-tail-pointer-when-growing-th.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -75,7 +78,8 @@ This package has no files: it pulls in the current kernel.
 Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental), the files
 Requires(post): kmod
 Provides: kernel-uname-r = %{uname}
-# dnf then installs a new release next to the old ones and keeps the last three
+# dnf then installs a new release next to the old ones, at most three. What
+# keeps them from "dnf autoremove" is a service of xcpng-riscv64-dom0
 Provides: installonlypkg(kernel)
 # Both move the link /boot/vmlinuz-xcpng to their own kernel
 Conflicts: kernel-xcpng-riscv64-core
@@ -86,6 +90,7 @@ together, so that a host can go back to the one before.
 
 %prep
 %setup -q -n linux-xen-riscv64-k3-%{rev}
+%patch -P 0 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -176,6 +181,12 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.5
+- Fix a kernel panic when many grants in a row are requested while the grant
+  table grows
+- Load firmware files packed with xz, as AlmaLinux ships them
+  (gounthar/xcpng-riscv64-stack#472)
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.4
 - Don't take the place of the generic kernel on new hosts: provide its name
   without a version

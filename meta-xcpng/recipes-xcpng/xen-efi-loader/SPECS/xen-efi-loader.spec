@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -35,6 +35,7 @@ partition and starts Xen.
 install -D -m 644 xen-efi-loader.efi %{buildroot}%{_datadir}/%{name}/xen-efi-loader.efi
 install -D -m 644 rpm/xen-efi.cfg.in %{buildroot}%{_datadir}/%{name}/xen-efi.cfg.in
 install -D -m 755 rpm/xen-efi-update %{buildroot}%{_sbindir}/xen-efi-update
+install -d -m 755 %{buildroot}%{_sharedstatedir}/%{name}
 
 %check
 # The loader ignores a setting it doesn't know, and Xen then refuses to start
@@ -58,8 +59,15 @@ done
 %{_datadir}/%{name}/xen-efi-loader.efi
 %{_datadir}/%{name}/xen-efi.cfg.in
 %{_sbindir}/xen-efi-update
+%dir %{_sharedstatedir}/%{name}
+%ghost %attr(644,root,root) %{_sharedstatedir}/%{name}/set.sha256
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-5
+- Don't replace a good *.old with a damaged Xen, kernel or initrd
+  (gounthar/xcpng-riscv64-stack#467)
+- load_max=: load below an address and still give Xen all the RAM
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-4
 - Keep the board's Ethernet addresses when the device tree comes from a file (gounthar/xcpng-riscv64-stack#463)
 - Replace a mixed *.old at the next run, and never delete it

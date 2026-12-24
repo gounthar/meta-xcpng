@@ -1,37 +1,37 @@
-From 26216772f2f34ee504ca479c8ae7c708399edd41 Mon Sep 17 00:00:00 2001
+From 52a2b147bc9c678df88de8228e8f204bcff926f9 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
-Date: Thu, 24 Dec 2026 02:38:03 +0100
+Date: Thu, 24 Dec 2026 04:54:21 +0100
 Subject: [PATCH 9/9] xen/riscv: handle pending softirqs before a vCPU first
  runs
 
 continue_new_vcpu() runs with interrupts enabled for a while, to set up
 the guest interrupt file. A timer interrupt taken there turns Xen's timer
 off in sie and raises TIMER_SOFTIRQ. Nothing looked at it before sret, so
-the timer stayed off until the guest trapped.
-
-A guest which boots traps soon. A restored one can be in stop_machine(),
-where it spins with interrupts disabled until its other vCPUs have run.
-With all of them on one pCPU that never happens, and the pCPU is lost to
-the other domains too.
+the timer stayed off until the guest trapped. A guest that doesn't trap
+keeps the pCPU, unless something else interrupts Xen there.
 
 Call check_for_pcpu_work(), which does this on the way back from a trap.
 It also does the flush of the VS-stage TLB that was here, and writes
 the interrupts which are pending already to hvip.
 
-Tested in QEMU: a guest with 4 vCPUs on one pCPU hangs that pCPU when it
-is restored without this, and is restored five times with it. There is a
-softirq pending at nearly every first entry, of dom0 too.
+Tested in QEMU with a guest of 7 vCPUs on one pCPU, where six spin
+without trapping until the first one sets a flag. Without this it hangs
+in 8 runs of 8, with it it finishes in 10 runs of 10. TIMER_SOFTIRQ was
+pending at every first entry that was logged.
+
+First seen on the branch feat/riscv-save-context, with a restored guest
+that was in stop_machine().
 
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- xen/arch/riscv/domain.c            | 9 ++++++++-
+ xen/arch/riscv/domain.c            | 8 +++++++-
  xen/arch/riscv/include/asm/traps.h | 6 ++++++
  xen/arch/riscv/traps.c             | 2 +-
- 3 files changed, 15 insertions(+), 2 deletions(-)
+ 3 files changed, 14 insertions(+), 2 deletions(-)
 
 diff --git a/xen/arch/riscv/domain.c b/xen/arch/riscv/domain.c
-index 1d0123dbb8..b108202b45 100644
+index 1d0123dbb8..114f3c8487 100644
 --- a/xen/arch/riscv/domain.c
 +++ b/xen/arch/riscv/domain.c
 @@ -30,6 +30,7 @@
@@ -42,7 +42,7 @@ index 1d0123dbb8..b108202b45 100644
  #include <asm/vector.h>
  #include <asm/vsbi.h>
  #include <asm/vtimer.h>
-@@ -371,7 +372,13 @@ static void continue_new_vcpu(struct vcpu *prev)
+@@ -371,7 +372,12 @@ static void continue_new_vcpu(struct vcpu *prev)
       */
      local_irq_disable();
  
@@ -50,8 +50,7 @@ index 1d0123dbb8..b108202b45 100644
 +    /*
 +     * As on the way back from a trap. An interrupt taken above has only raised
 +     * a softirq: with the timer one left pending, Xen's timer stays off, and a
-+     * guest which doesn't trap keeps the pCPU for ever. And a restored vCPU can
-+     * have interrupts pending already.
++     * guest which doesn't trap can keep the pCPU for ever.
 +     */
 +    check_for_pcpu_work();
  

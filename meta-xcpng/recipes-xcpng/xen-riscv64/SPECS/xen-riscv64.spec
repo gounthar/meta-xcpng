@@ -8,8 +8,8 @@
 # RISC-V, then the V100 hardware-domain commits (PCI host bridges, MSIs
 # and the grant table for a direct-mapped hwdom from the host DT), and
 # the commit that pins a direct-mapped domain's vCPUs at creation, and
-# the XSA-533 and XSA-541 fixes. The queue is already in the tarball, so
-# this spec applies no patches. Package names
+# the XSA-533 and XSA-541 fixes. The queue is already in the tarball; the
+# patches below came later. Package names
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
@@ -40,11 +40,12 @@ Patch4: 0004-tools-xenguest-give-guests-the-host-mmu-type.patch
 # A 27 MB initrd for a dom0less domain stopped Xen on the K3. Upstream
 # staging has the same code (read on 2026-12-23).
 Patch5: 0005-xen-riscv-map-over-page-tables-left-by-an-earlier-mapping.patch
-# Three more bugs in the same code. Upstream has them too (staging, 2026-12-22)
+# Three more bugs in the same code. Upstream has them too (staging
+# 7a502cda36, read on 2026-12-24)
 Patch6: 0006-xen-riscv-ignore-the-attribute-bits-in-pte_to_paddr.patch
 Patch7: 0007-xen-riscv-don-t-run-past-the-range-when-a-page-table.patch
 Patch8: 0008-xen-riscv-refuse-to-change-a-part-of-a-superpage.patch
-# A guest that never traps could keep its physical CPU for ever
+# A guest that never traps could keep its physical CPU
 Patch9: 0009-xen-riscv-handle-pending-softirqs-before-a-vCPU-firs.patch
 ExclusiveArch: riscv64
 

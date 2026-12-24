@@ -1,13 +1,13 @@
 # Linux for a Xen dom0 on boards with the SpacemiT K3: the vendor's 6.18.3 tree
 # (tag k3-br-v1.0.10) plus the RISC-V Xen support and our fixes. The tree is
-# branch k3/dom0-1224 of gounthar/linux-xen-riscv, which has every patch as a
+# branch k3/dom0-1224d of gounthar/linux-xen-riscv, which has every patch as a
 # commit.
 #
 # kernel-xcpng-riscv64 has no drivers for this board. The config is the one that
 # the lab's K3 dom0 runs, with its drivers built in, plus the options that a
 # server expects (Source2, the same file as in kernel-xcpng-riscv64).
 
-%global rev 4f60b0ce64fc
+%global rev cc21d87bbdca
 %global krel 0.k3.20261224.git%{rev}
 %global pkgrel 4
 # The package's release, with the +bN of a rebuild, so that any two builds have
@@ -31,7 +31,7 @@ Version: 6.18.3
 Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental)
 License: GPL-2.0-only
-URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1224
+URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1224d
 Source0: linux-xen-riscv64-k3-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64-k3.config
 Source2: kernel-xcpng-riscv64-server.config
@@ -176,12 +176,14 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
-* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git4f60b0ce64fc.4
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.gitcc21d87bbdca.4
 - Don't take the place of the generic kernel on new hosts: provide its name
   without a version
 - Conflict with releases 9 and older of the generic kernel too
 - Video decoder: report the right line length for an odd width
   (gounthar/xcpng-riscv64-stack#461)
+- Video decoder: VP8 and VP9 work with ffmpeg
+  (gounthar/xcpng-riscv64-stack#471)
 
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.3
 - Take the later fixes of these scripts too: the mark is in /boot next to the

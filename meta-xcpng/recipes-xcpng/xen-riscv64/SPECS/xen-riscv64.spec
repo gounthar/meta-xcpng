@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.7.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.8.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -37,6 +37,9 @@ Patch2: 0002-xen-riscv-add-the-platform_op-hypercall.patch
 Patch3: 0003-xen-riscv-give-domains-a-wallclock.patch
 # Guests are told the MMU modes of the host, not sv57
 Patch4: 0004-tools-xenguest-give-guests-the-host-mmu-type.patch
+# A 27 MB initrd for a dom0less domain stopped Xen on the K3. Upstream
+# staging has the same code (read on 2026-12-23).
+Patch5: 0005-xen-riscv-map-over-page-tables-left-by-an-earlier-mapping.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -129,6 +132,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 2 -p1
 %patch -P 3 -p1
 %patch -P 4 -p1
+%patch -P 5 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -229,6 +233,10 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.8.git8c1ccca63a
+- Map over page tables left by an earlier mapping: Xen stopped at boot with
+  some initrd sizes (gounthar/xcpng-riscv64-stack#464)
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.7.git8c1ccca63a
 - Keep a domain's start time when its time offset is set while it runs
   (gounthar/xcpng-riscv64-stack#455)

@@ -39,7 +39,6 @@ dom0 logged GFP_ATOMIC page allocation failures under this load); a
 retry loop in blkback hides the cause; dropping the tree is not possible,
 since swiotlb-xen needs pfn_to_bfn() of foreign pages.
 
-Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
  arch/arm/xen/p2m.c                  | 22 ++++++++++++++++------

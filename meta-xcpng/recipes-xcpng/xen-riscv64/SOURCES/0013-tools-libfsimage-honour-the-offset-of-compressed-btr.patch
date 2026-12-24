@@ -1,0 +1,46 @@
+From 4917980bbdcd7968865834c5e578949e0cf57acf Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 22 Dec 2026 12:15:09 +0100
+Subject: [PATCH 13/18] tools/libfsimage: honour the offset of compressed btrfs
+ extents
+
+When part of a compressed extent is overwritten, the remaining file items
+refer to the old extent with an offset into the decompressed data.
+read_extent() ignored that offset for compressed extents, so it returned
+the wrong data without an error.
+
+Check the range against the buffer too: the item comes from the guest.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ tools/libfsimage/btrfs/fsys_btrfs.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
+index 7996603caa..0a591f6cc7 100644
+--- a/tools/libfsimage/btrfs/fsys_btrfs.c
++++ b/tools/libfsimage/btrfs/fsys_btrfs.c
+@@ -664,7 +664,18 @@ static ssize_t read_extent(struct btrfs_root *root,
+     if (ret)
+         goto out;
+ 
+-    ret = fill_buffer(comp_buf, num_bytes, in_offset,
++    /*
++     * The item may refer to a part of the extent only.  Check against the
++     * size of comp_buf: the data may be shorter, the rest is zeroes.
++     */
++    ram_size = btrfs_file_extent_ram_bytes(leaf, fi);
++    if (offset > ram_size || num_bytes > ram_size - offset) {
++        debug("file extent beyond the decompressed data");
++        ret = -EIO;
++        goto out;
++    }
++
++    ret = fill_buffer(comp_buf + offset, num_bytes, in_offset,
+                       out_buf, out_len, out_offset,
+                       file_size);
+ out:
+-- 
+2.47.3
+

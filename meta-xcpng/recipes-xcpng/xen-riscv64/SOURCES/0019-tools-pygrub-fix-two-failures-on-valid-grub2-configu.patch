@@ -1,0 +1,49 @@
+From cd08507589a9663a72f763bcda841416ced87294 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 12:40:40 +0100
+Subject: [PATCH 19/20] tools/pygrub: fix two failures on valid grub2
+ configurations
+
+"set" with a value that has a "=" of its own, such as
+set tuned_params="skew_tick=1 nohz=on", raised a ValueError. Split only
+at the first one.
+
+A default one past the last entry raised an IndexError. Use the first
+entry, as for the larger numbers.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ tools/pygrub/src/GrubConf.py | 2 +-
+ tools/pygrub/src/pygrub      | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/pygrub/src/GrubConf.py b/tools/pygrub/src/GrubConf.py
+index 547f5233ae..d904b061de 100644
+--- a/tools/pygrub/src/GrubConf.py
++++ b/tools/pygrub/src/GrubConf.py
+@@ -318,7 +318,7 @@ class GrubConfigFile(_GrubConfigFile):
+             self.setPasswordAccess(False)
+ 
+ def grub2_handle_set(arg):
+-    (com,arg) = grub_split(arg,2)
++    (com,arg) = grub_split(arg,1)
+     com="set:" + com
+     m = re.match(r"([\"\'])(.*)\1", arg)
+     if m is not None:
+diff --git a/tools/pygrub/src/pygrub b/tools/pygrub/src/pygrub
+index 1281c179cb..17447c8af3 100755
+--- a/tools/pygrub/src/pygrub
++++ b/tools/pygrub/src/pygrub
+@@ -633,7 +633,7 @@ class Grub:
+                     break
+ 
+         # If the selected (default) image doesn't exist we select the first entry
+-        if sel > len(self.cf.images):
++        if sel >= len(self.cf.images):
+             logging.warning("Default image not found")
+             sel = 0
+ 
+-- 
+2.47.3
+

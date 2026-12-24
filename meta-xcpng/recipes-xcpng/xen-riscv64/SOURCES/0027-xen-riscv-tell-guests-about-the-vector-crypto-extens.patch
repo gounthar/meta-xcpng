@@ -1,0 +1,69 @@
+From bff1a9557fa49a22bec69066729b3cf8f40190fc Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 16:49:45 +0100
+Subject: [PATCH] xen/riscv: tell guests about the vector crypto extensions
+
+Xen lists only the extensions that it knows in a guest's "riscv,isa". It
+doesn't know the vector crypto ones, so on a host that has them, guests
+use generic code for AES, SHA-2, GCM and others.
+
+These extensions add instructions that work on the vector registers.
+They have no state or CSR of their own, and no enable bit for a guest:
+where Xen saves the vector state and lets guests use V, they work
+already. Zvbb and Zvbc belong to the same specification.
+
+Leave out the names for groups, such as Zvkn. An OS gets them from their
+parts.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ xen/arch/riscv/cpufeature.c             | 10 ++++++++++
+ xen/arch/riscv/include/asm/cpufeature.h | 10 ++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/xen/arch/riscv/cpufeature.c b/xen/arch/riscv/cpufeature.c
+index 37340d6a08..0e95c749d0 100644
+--- a/xen/arch/riscv/cpufeature.c
++++ b/xen/arch/riscv/cpufeature.c
+@@ -206,6 +206,16 @@ static const struct riscv_isa_ext_entry __initconstrel riscv_isa_ext[] = {
+     RISCV_ISA_EXT_ENTRY(zba,            ANY),
+     RISCV_ISA_EXT_ENTRY(zbb,            ANY),
+     RISCV_ISA_EXT_ENTRY(zbs,            ANY),
++    RISCV_ISA_EXT_ENTRY(zvbb,           ANY),
++    RISCV_ISA_EXT_ENTRY(zvbc,           ANY),
++    RISCV_ISA_EXT_ENTRY(zvkb,           ANY),
++    RISCV_ISA_EXT_ENTRY(zvkg,           ANY),
++    RISCV_ISA_EXT_ENTRY(zvkned,         ANY),
++    RISCV_ISA_EXT_ENTRY(zvknha,         ANY),
++    RISCV_ISA_EXT_ENTRY(zvknhb,         ANY),
++    RISCV_ISA_EXT_ENTRY(zvksed,         ANY),
++    RISCV_ISA_EXT_ENTRY(zvksh,          ANY),
++    RISCV_ISA_EXT_ENTRY(zvkt,           ANY),
+     RISCV_ISA_EXT_ENTRY(shtvala,        NONE),
+     RISCV_ISA_EXT_ENTRY(smaia,          NONE),
+     RISCV_ISA_EXT_ENTRY(smstateen,      NONE),
+diff --git a/xen/arch/riscv/include/asm/cpufeature.h b/xen/arch/riscv/include/asm/cpufeature.h
+index 603e211e62..32a5d913bf 100644
+--- a/xen/arch/riscv/include/asm/cpufeature.h
++++ b/xen/arch/riscv/include/asm/cpufeature.h
+@@ -38,6 +38,16 @@ enum riscv_isa_ext_id {
+     RISCV_ISA_EXT_zba,
+     RISCV_ISA_EXT_zbb,
+     RISCV_ISA_EXT_zbs,
++    RISCV_ISA_EXT_zvbb,
++    RISCV_ISA_EXT_zvbc,
++    RISCV_ISA_EXT_zvkb,
++    RISCV_ISA_EXT_zvkg,
++    RISCV_ISA_EXT_zvkned,
++    RISCV_ISA_EXT_zvknha,
++    RISCV_ISA_EXT_zvknhb,
++    RISCV_ISA_EXT_zvksed,
++    RISCV_ISA_EXT_zvksh,
++    RISCV_ISA_EXT_zvkt,
+     RISCV_ISA_EXT_shtvala,
+     RISCV_ISA_EXT_smaia,
+     RISCV_ISA_EXT_smstateen,
+-- 
+2.47.3
+

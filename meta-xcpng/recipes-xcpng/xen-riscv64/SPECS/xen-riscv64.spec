@@ -8,8 +8,8 @@
 # RISC-V, then the V100 hardware-domain commits (PCI host bridges, MSIs
 # and the grant table for a direct-mapped hwdom from the host DT), and
 # the commit that pins a direct-mapped domain's vCPUs at creation, and
-# the XSA-533 and XSA-541 fixes. The queue is already in the tarball, so
-# this spec applies no patches. Package names
+# the XSA-533 and XSA-541 fixes. The queue is already in the tarball; the
+# patches below came later. Package names
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.3.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.11.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -30,6 +30,51 @@ Source1: xen-riscv64.config
 Source2: mkuimage.py
 # Upstream Xen has the same bug (checked on staging, 2026-12-22).
 Patch0: pygrub-return-child-exit-code.patch
+# A timer for guest kernels built without SBI v0.1, like Debian's
+Patch1: 0001-xen-riscv-vsbi-implement-the-TIME-extension.patch
+# The date for guests; dom0's kernel (.8 on) tells Xen the time
+Patch2: 0002-xen-riscv-add-the-platform_op-hypercall.patch
+Patch3: 0003-xen-riscv-give-domains-a-wallclock.patch
+# Guests are told the MMU modes of the host, not sv57
+Patch4: 0004-tools-xenguest-give-guests-the-host-mmu-type.patch
+# A 27 MB initrd for a dom0less domain stopped Xen on the K3. Upstream
+# staging has the same code (read on 2026-12-23).
+Patch5: 0005-xen-riscv-map-over-page-tables-left-by-an-earlier-mapping.patch
+# Three more bugs in the same code. Upstream has them too (staging
+# 7a502cda36, read on 2026-12-24)
+Patch6: 0006-xen-riscv-ignore-the-attribute-bits-in-pte_to_paddr.patch
+Patch7: 0007-xen-riscv-don-t-run-past-the-range-when-a-page-table.patch
+Patch8: 0008-xen-riscv-refuse-to-change-a-part-of-a-superpage.patch
+# A guest that never traps could keep its physical CPU
+Patch9: 0009-xen-riscv-handle-pending-softirqs-before-a-vCPU-firs.patch
+# Removing a guest could stall while another domain still used its pages
+Patch10: 0010-xen-riscv-make-progress-in-relinquish_memory.patch
+# pygrub: read btrfs with LZO and zstd, like Fedora's images, and check the
+# lengths read from the disk
+Patch11: 0011-tools-libfsimage-build-the-btrfs-reader-with-LZO-sup.patch
+Patch12: 0012-tools-libfsimage-bound-btrfs-LZO-output-by-the-buffe.patch
+Patch13: 0013-tools-libfsimage-honour-the-offset-of-compressed-btr.patch
+Patch14: 0014-tools-libfsimage-fix-reading-of-compressed-inline-bt.patch
+Patch15: 0015-tools-libfsimage-add-zstd-support-to-the-btrfs-reade.patch
+Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-for-th.patch
+Patch17: 0017-tools-libfsimage-check-btrfs-lengths-read-from-the-i.patch
+Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
+# pygrub: two failures on valid grub.cfg files, then the default entry of a
+# grub.cfg that uses blscfg, like Fedora's
+Patch19: 0019-tools-pygrub-fix-two-failures-on-valid-grub2-configu.patch
+Patch20: 0020-tools-pygrub-read-the-default-boot-loader-entry-with.patch
+# libfsimage: a disk cut off inside a file, and very large plain extents
+Patch21: 0021-tools-libfsimage-report-a-short-read-of-a-btrfs-exte.patch
+Patch22: 0022-tools-libfsimage-read-only-the-needed-part-of-plain-.patch
+# libfsimage: the btrfs plugin did not load with our LDFLAGS
+Patch23: 0023-tools-libfsimage-load-the-btrfs-plugin-when-LDFLAGS-.patch
+# ... and ended pygrub at some damaged disks
+Patch24: 0024-tools-libfsimage-give-btrfs-the-functions-it-needs-f.patch
+# pygrub: ended when it could not read the first partition
+Patch25: 0025-tools-pygrub-go-on-when-the-first-partition-can-t-be.patch
+Patch26: 0026-tools-pygrub-let-list-entries-fail-when-no-partition.patch
+# guests did not see the vector crypto extensions of the host
+Patch27: 0027-xen-riscv-tell-guests-about-the-vector-crypto-extens.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -56,7 +101,7 @@ BuildRequires: ocaml
 BuildRequires: ocaml-findlib
 BuildRequires: ocaml-compiler-libs
 BuildRequires: systemd-devel
-# libfsimage btrfs support (queue patch) scans devices with libblkid
+# libfsimage btrfs support (queue patch) includes the headers of libblkid
 BuildRequires: libblkid-devel
 # libfsimage reads ext2/3/4 through libext2fs (the ext2fs-lib plugin), as
 # xen.spec does on x86. Without it Xen falls back to its own ext2 reader,
@@ -118,15 +163,42 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %prep
 %setup -q -n xen-riscv64-%{rev}
 %patch -P 0 -p1
+%patch -P 1 -p1
+%patch -P 2 -p1
+%patch -P 3 -p1
+%patch -P 4 -p1
+%patch -P 5 -p1
+%patch -P 6 -p1
+%patch -P 7 -p1
+%patch -P 8 -p1
+%patch -P 9 -p1
+%patch -P 10 -p1
+%patch -P 11 -p1
+%patch -P 12 -p1
+%patch -P 13 -p1
+%patch -P 14 -p1
+%patch -P 15 -p1
+%patch -P 16 -p1
+%patch -P 17 -p1
+%patch -P 18 -p1
+%patch -P 19 -p1
+%patch -P 20 -p1
+%patch -P 21 -p1
+%patch -P 22 -p1
+%patch -P 23 -p1
+%patch -P 24 -p1
+%patch -P 25 -p1
+%patch -P 26 -p1
+%patch -P 27 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
 export PYTHON=%{__python3}
 # --with-xenstored=xenstored: the default the upstream units launch
-# (launch-xenstore, XENSTORED in /etc/sysconfig/xencommons). In daemon
-# mode under systemd the unit waits for READY=1, which this oxenstored
-# never sends: xenstored.service fails with result 'protocol' and its
-# cgroup, oxenstored included, is killed. The C xenstored notifies.
+# (launch-xenstore, XENSTORED in /etc/sysconfig/xencommons). Not
+# oxenstored, as on x86: it always binds to domain 0, but our dom0 is
+# domain 1, so it exits with "evtchn bind_interdomain failed". The C
+# xenstored looks its own domain up (gounthar/xcpng-riscv64-stack#376).
 # oxenstored is still built and shipped.
 %configure --enable-ocamltools \
            --enable-systemd \
@@ -173,6 +245,12 @@ ln -s xen-%{version}-%{release} %{buildroot}/boot/xen
 # against (dune: Library "xenstore.unix" not found). oxenstored is a
 # native executable and has them linked in.
 rm -rf %{buildroot}%{_libdir}/ocaml/xenstore %{buildroot}%{_libdir}/ocaml/xenbus
+# libfsimage skips a plugin that does not load, without a message: load each
+# one here, as it does (1 is RTLD_LAZY)
+for f in %{buildroot}%{_libdir}/xenfsimage/*/fsimage.so; do
+    LD_LIBRARY_PATH=%{buildroot}%{_libdir} python3 -c \
+        'import ctypes, sys; ctypes.CDLL(sys.argv[1], mode=1).fsi_init_plugin' "$f"
+done
 # Split the installed tree by pattern; everything not claimed goes to -tools
 cd %{buildroot}
 find . \( -type f -o -type l \) | sed 's|^\.||' | sort > %{_builddir}/all.files
@@ -191,6 +269,16 @@ cat %{_builddir}/devel.files %{_builddir}/dom0-libs.files %{_builddir}/dom0-libs
 # Empty directories install-tools creates (/var/lib/xen for the libxl
 # lock file, /var/log/xen...): not matched by the file lists above
 find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >> %{_builddir}/tools.files
+# libfsimage loads its plugins from one directory per filesystem. Own the
+# directories, or an upgrade that renames one leaves the old one behind.
+find .%{_libdir}/xenfsimage -type d | sed 's|^\.|%%dir |' >> %{_builddir}/tools.files
+# Settings the admin edits. xen.spec marks most of them %%config; noreplace,
+# so that an upgrade does not switch a running host back to the defaults.
+for f in %{_sysconfdir}/sysconfig/xencommons %{_sysconfdir}/sysconfig/xendomains \
+         %{_sysconfdir}/xen/xl.conf %{_sysconfdir}/xen/oxenstored.conf; do
+    grep -qxF "$f" %{_builddir}/tools.files || { echo "$f is not installed"; exit 1; }
+    sed -i "s|^$f\$|%%config(noreplace) $f|" %{_builddir}/tools.files
+done
 
 %files hypervisor
 /boot/xen-%{version}-%{release}
@@ -208,6 +296,57 @@ find . -type d -empty | sed 's|^\.||' | grep -vE '^/boot' | sed 's|^|%%dir |' >>
 %{python3_sitearch}/*
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.11.git8c1ccca63a
+- pygrub goes on with the next partition when it can't open the first one
+- pygrub no longer ends with code 127 at a btrfs file system that has a wrong
+  fsid or needs two disks
+  (gounthar/xcpng-riscv64-stack#483)
+- Guests see the vector crypto extensions of the host, and AES, SHA-2 and GCM
+  get much faster in them (gounthar/xcpng-riscv64-stack#484)
+
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.10.git8c1ccca63a
+- Remove a stopped guest without starting again from the first page each time
+- pygrub reads btrfs file systems with LZO and zstd compression, and checks
+  the lengths it reads from the disk (gounthar/xcpng-riscv64-stack#415)
+- pygrub finds the default entry of Fedora's boot loader configuration, and
+  accepts two more forms of grub.cfg (gounthar/xcpng-riscv64-stack#419)
+- xen-tools needs lzo: remove it from excludepkgs in /etc/dnf/dnf.conf if it
+  is there
+
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.9.git8c1ccca63a
+- Fix three bugs in the code that changes Xen's page tables: wrong address for
+  a non-cacheable mapping, a walk past the end of the range when a table is
+  missing, and a superpage changed when only a part was asked for (gounthar/xcpng-riscv64-stack#468)
+- Handle pending softirqs before a vCPU runs for the first time: a guest that
+  never traps kept its physical CPU (gounthar/xcpng-riscv64-stack#476)
+
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.8.git8c1ccca63a
+- Map over page tables left by an earlier mapping: Xen stopped at boot with
+  some initrd sizes (gounthar/xcpng-riscv64-stack#464)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.7.git8c1ccca63a
+- Keep a domain's start time when its time offset is set while it runs
+  (gounthar/xcpng-riscv64-stack#455)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.6.git8c1ccca63a
+- Don't store a date in the year 2554 when dom0 sends its uptime as the date,
+  before it reads a clock (gounthar/xcpng-riscv64-stack#455)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.5.git8c1ccca63a
+- Offer guests the SBI TIME extension: Debian's stock kernel has no other
+  timer and stopped early in boot (gounthar/xcpng-riscv64-stack#411)
+- Give guests the date, set by dom0 with XENPF_settime64
+  (gounthar/xcpng-riscv64-stack#424)
+- xenguest: tell guests the MMU type of the host instead of sv57
+  (gounthar/xcpng-riscv64-stack#449)
+
+* Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.4.git8c1ccca63a
+- xen-tools: mark xencommons, xendomains, xl.conf and oxenstored.conf
+  %%config(noreplace), so that an upgrade keeps local edits
+  (gounthar/xcpng-riscv64-stack#412)
+- xen-tools: own the libfsimage plugin directories
+  (gounthar/xcpng-riscv64-stack#417)
+
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.3.git8c1ccca63a
 - pygrub: return the unprivileged child's exit code, so that a disk with
   nothing to boot gives pygrub's own error message

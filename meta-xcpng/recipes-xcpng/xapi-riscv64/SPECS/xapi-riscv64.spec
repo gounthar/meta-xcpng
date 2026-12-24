@@ -66,7 +66,7 @@
 # executable it checks), and ships busybox=/usr/sbin/busybox in xapi.conf.d.
 # riscv64: XCP-ng patches 1001-1006 are already in this fork (it is based
 # on the XCP-ng xen-api tree); only the Xen API patches below are applied.
-# riscv64: no runtime Requires on sm, swtpm, emu-manager or qemu (x86 HVM
+# riscv64: no runtime Requires on swtpm or emu-manager (x86 HVM
 # pieces, or not used by this stack); xen-dom0-tools is xen-tools here,
 # without the 4.13/4.20 version floors (the RISC-V Xen tree is 4.18).
 %global package_speccommit 9b06d1a01d5d82a4885021a88cee7d07be5e0514
@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.40.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.45.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -208,6 +208,10 @@ Patch2027: xapi-XSA-498-sdk-certificate-validation.patch
 Patch2028: xapi-XSA-530-vm-create-ha-appliance-rbac.patch
 # riscv64: boot through pygrub, as pvh does (gounthar/xcpng-riscv64-stack#409).
 Patch2029: xapi-riscv-indirect-boot.patch
+# riscv64: Xen can't save a domain, say so (gounthar/xcpng-riscv64-stack#422).
+Patch2030: xapi-riscv-refuse-suspend.patch
+# riscv64: xapi exits at boot without this (gounthar/xcpng-riscv64-stack#440).
+Patch2031: xapi-riscv-host-display.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -268,6 +272,7 @@ Requires: openssh-server
 Requires: dracut
 Requires: iproute
 Requires: vmss
+Requires: sm
 Requires: python3-six
 # Requires openssl for certificate and key pair management
 Requires: openssl
@@ -439,7 +444,7 @@ Requires:       xen-dom0-libs
 
 # This dependency is required exclusively to ensure /dev/sm/* disks have
 # +r g=disk permissions
-
+Requires:       sm >= 3.0.12-2
 Requires:       python3-scapy
 %description -n xenopsd
 Simple VM manager for the xapi toolstack.
@@ -456,12 +461,16 @@ Requires:       xen-libs
 # Describe minimum qemu version required.
 # If a new major/incompatible version of qemu is released then it will need to:
 # Conflicts: xenopsd-xc < $current_version
+Requires:       qemu
 Obsoletes:      ocaml-xenops-tools < 21.0.0-1
 %if 0%{?xenserver} >= 9
 # NUMA memory claims v2
 Requires:       xen-dom0-libs
 Requires:       xen-tools
-Requires:       kernel >= 6.6.98-18
+# riscv64: our kernel by name. It doesn't provide "kernel", so that name would
+# pull in the AlmaLinux kernel.
+# Before release 7, privcmd hypercalls fail and the toolstack with them.
+Requires:       kernel-xcpng-riscv64 >= 6.18.0-0.riscv64.20261011.gite42e2d799.7
 %endif
 
 %description -n xenopsd-xc
@@ -1694,6 +1703,24 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.45
+- xenopsd-xc: require qemu again, for the consoles of guests
+  (gounthar/xcpng-riscv64-stack#452)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.43
+- Require sm again, and release 7 or later of our kernel instead of any
+  kernel, so that a host installed with dnf has storage and one kernel
+  (gounthar/xcpng-riscv64-stack#441)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.42
+- host-display: don't fail when there is no grub.cfg, or none with an entry
+  for Xen, so xapi no longer exits on its first start of every boot
+  (gounthar/xcpng-riscv64-stack#440)
+
+* Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.41
+- Refuse suspend, checkpoint and live migration of riscv VMs with a clear
+  error, instead of offering them (gounthar/xcpng-riscv64-stack#422)
+
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.40
 - Boot riscv VMs through pygrub (gounthar/xcpng-riscv64-stack#409)
 - Rebuild against Xen 4.23.0-0.riscv64.20261217.2

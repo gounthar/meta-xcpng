@@ -1,0 +1,87 @@
+From b4ae41e21558d8fef386615641e759eb566a9d21 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 22 Dec 2026 12:24:47 +0100
+Subject: [PATCH 16/18] tools/libfsimage: size the btrfs inline buffer from the
+ item
+
+An inline file can be larger than 4096 bytes when the sector size is.
+Allocate the buffer from the length of the item.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ tools/libfsimage/btrfs/fsys_btrfs.c | 30 ++++++++++++++++++-----------
+ 1 file changed, 19 insertions(+), 11 deletions(-)
+
+diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
+index 0b27119e70..f6f46ee902 100644
+--- a/tools/libfsimage/btrfs/fsys_btrfs.c
++++ b/tools/libfsimage/btrfs/fsys_btrfs.c
+@@ -574,11 +574,11 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
+     struct extent_buffer *leaf = path->nodes[0];
+     struct btrfs_file_extent_item *fi;
+     unsigned long ptr;
+-    char in_buf[4096];
++    char *in_buf;
+     int len;
+     int inline_item_len;
+     int compress;
+-    char *comp_buf;
++    char *comp_buf = NULL;
+     u64 ram_size;
+     ssize_t ret;
+ 
+@@ -588,13 +588,20 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
+     len = btrfs_file_extent_inline_len(leaf, path->slots[0], fi);
+     inline_item_len = btrfs_file_extent_inline_item_len(leaf,
+             btrfs_item_nr(path->slots[0]));
++    in_buf = malloc(inline_item_len);
++    if (!in_buf) {
++        debug("not enough memory");
++        return -ENOMEM;
++    }
+     read_extent_buffer(leaf, in_buf, ptr, inline_item_len);
+ 
+     compress = btrfs_file_extent_compression(leaf, fi);
+-    if (compress == BTRFS_COMPRESS_NONE)
+-        return fill_buffer(in_buf, len, in_offset,
+-                out_buf, out_len, out_offset,
+-                file_size);
++    if (compress == BTRFS_COMPRESS_NONE) {
++        ret = fill_buffer(in_buf, len, in_offset,
++                          out_buf, out_len, out_offset,
++                          file_size);
++        goto out;
++    }
+ 
+     /*
+      * ram_bytes is the size of the file, but the compressed data may hold
+@@ -605,19 +612,20 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
+     comp_buf = calloc(1, ram_size);
+     if (!comp_buf) {
+         debug("not enough memory");
+-        return -ENOMEM;
++        ret = -ENOMEM;
++        goto out;
+     }
+ 
+     ret = decompress(root, in_buf, comp_buf, inline_item_len, &ram_size,
+                      compress);
+-    if (ret) {
+-        free(comp_buf);
+-        return ret;
+-    }
++    if (ret)
++        goto out;
+ 
+     ret = fill_buffer(comp_buf, len, in_offset,
+             out_buf, out_len, out_offset,
+             file_size);
++out:
++    free(in_buf);
+     free(comp_buf);
+ 
+     return ret;
+-- 
+2.47.3
+

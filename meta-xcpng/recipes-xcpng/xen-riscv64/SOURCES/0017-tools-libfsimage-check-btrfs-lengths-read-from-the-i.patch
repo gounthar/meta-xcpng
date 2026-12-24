@@ -1,0 +1,108 @@
+From 622704ae761524713b3328bc8274ecd58293a27f Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 22 Dec 2026 12:53:00 +0100
+Subject: [PATCH 17/18] tools/libfsimage: check btrfs lengths read from the
+ image
+
+The lengths and offsets of file items and the LZO headers come from the
+guest. Corrupted ones made the reader copy from beyond its buffers, and
+overlapping extents made read_file() report more bytes than asked for.
+
+Check them against the buffers, and cap the returned length. Items with
+an unsupported encoding are refused.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ tools/libfsimage/btrfs/fsys_btrfs.c | 32 ++++++++++++++++++++++++-----
+ 1 file changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
+index f6f46ee902..8ac55de78c 100644
+--- a/tools/libfsimage/btrfs/fsys_btrfs.c
++++ b/tools/libfsimage/btrfs/fsys_btrfs.c
+@@ -354,13 +354,22 @@ static int decompress_lzo(struct btrfs_root *root, unsigned char *inbuf,
+         return -EIO;
+     }
+ 
++    if (compress_len < LZO_LEN)
++        return -EIO;
+     tot_len = read_compress_length(inbuf);
++    if (tot_len > compress_len) {
++        debug("bad compress length %lu", (unsigned long)tot_len);
++        return -EIO;
++    }
+     inbuf += LZO_LEN;
+     tot_in = LZO_LEN;
+ 
+     while (tot_in < tot_len) {
+         size_t mod_page;
+         size_t rem_page;
++
++        if (tot_len - tot_in < LZO_LEN)
++            return -EIO;
+         in_len = read_compress_length(inbuf);
+ 
+         if ((tot_in + LZO_LEN + in_len) > tot_len) {
+@@ -550,8 +559,10 @@ fill_buffer(char *in_buf, u64 in_len, u64 in_offset,
+         return 0;
+     if (in_offset >= (out_offset + out_len))
+         return 0;
++    if (in_offset >= file_size)
++        return 0;
+ 
+-    if (in_len + in_offset > file_size)
++    if (in_len > file_size - in_offset)
+         in_len = file_size - in_offset;
+     if (in_offset >= out_offset) {
+         delta = in_offset - out_offset;
+@@ -559,6 +570,8 @@ fill_buffer(char *in_buf, u64 in_len, u64 in_offset,
+         memcpy(out_buf + delta, in_buf, amount);
+     } else {
+         delta = out_offset - in_offset;
++        if (delta >= in_len)
++            return 0;
+         amount = min(in_len - delta, out_len);
+         memcpy(out_buf, in_buf + delta, amount);
+     }
+@@ -597,9 +610,12 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
+ 
+     compress = btrfs_file_extent_compression(leaf, fi);
+     if (compress == BTRFS_COMPRESS_NONE) {
+-        ret = fill_buffer(in_buf, len, in_offset,
+-                          out_buf, out_len, out_offset,
+-                          file_size);
++        /* len is ram_bytes for the encodings which are not supported */
++        ret = len == inline_item_len
++              ? fill_buffer(in_buf, len, in_offset,
++                            out_buf, out_len, out_offset,
++                            file_size)
++              : -EIO;
+         goto out;
+     }
+ 
+@@ -714,6 +730,11 @@ static ssize_t read_extent(struct btrfs_root *root,
+     }
+ 
+     if (compress == BTRFS_COMPRESS_NONE) {
++        if (num_bytes > disk_size) {
++            debug("file extent beyond the data on disk");
++            ret = -EIO;
++            goto out;
++        }
+         ret = fill_buffer(in_buf, num_bytes, in_offset,
+                           out_buf, out_len, out_offset,
+                           file_size);
+@@ -845,7 +866,8 @@ next:
+     }
+ 
+ done:
+-    return written;
++    /* Overlapping extents of a corrupted file are counted twice */
++    return min(written, (ssize_t)len);
+ 
+ out:
+     errno = -ret;
+-- 
+2.47.3
+

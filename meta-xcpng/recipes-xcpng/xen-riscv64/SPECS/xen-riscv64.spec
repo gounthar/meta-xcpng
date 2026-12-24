@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.9.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.10.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -47,6 +47,18 @@ Patch7: 0007-xen-riscv-don-t-run-past-the-range-when-a-page-table.patch
 Patch8: 0008-xen-riscv-refuse-to-change-a-part-of-a-superpage.patch
 # A guest that never traps could keep its physical CPU
 Patch9: 0009-xen-riscv-handle-pending-softirqs-before-a-vCPU-firs.patch
+# Removing a guest could stall while another domain still used its pages
+Patch10: 0010-xen-riscv-make-progress-in-relinquish_memory.patch
+# pygrub: read btrfs with LZO and zstd, like Fedora's images, and check the
+# lengths read from the disk
+Patch11: 0011-tools-libfsimage-build-the-btrfs-reader-with-LZO-sup.patch
+Patch12: 0012-tools-libfsimage-bound-btrfs-LZO-output-by-the-buffe.patch
+Patch13: 0013-tools-libfsimage-honour-the-offset-of-compressed-btr.patch
+Patch14: 0014-tools-libfsimage-fix-reading-of-compressed-inline-bt.patch
+Patch15: 0015-tools-libfsimage-add-zstd-support-to-the-btrfs-reade.patch
+Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-from-t.patch
+Patch17: 0017-tools-libfsimage-check-btrfs-lengths-read-from-the-i.patch
+Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -144,6 +156,15 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 7 -p1
 %patch -P 8 -p1
 %patch -P 9 -p1
+%patch -P 10 -p1
+%patch -P 11 -p1
+%patch -P 12 -p1
+%patch -P 13 -p1
+%patch -P 14 -p1
+%patch -P 15 -p1
+%patch -P 16 -p1
+%patch -P 17 -p1
+%patch -P 18 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -244,6 +265,11 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.10.git8c1ccca63a
+- Remove a stopped guest without starting again from the first page each time
+- pygrub reads btrfs file systems with LZO and zstd compression, and checks
+  the lengths it reads from the disk (gounthar/xcpng-riscv64-stack#415)
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.9.git8c1ccca63a
 - Fix three bugs in the code that changes Xen's page tables: wrong address for
   a non-cacheable mapping, a walk past the end of the range when a table is

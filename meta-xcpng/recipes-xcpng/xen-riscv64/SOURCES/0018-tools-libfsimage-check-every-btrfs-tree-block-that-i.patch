@@ -1,7 +1,7 @@
-From 820716d32896e664b83cda58bf73d02bd6de4a86 Mon Sep 17 00:00:00 2001
+From da96ddec2931bf593afb7a41d23930264c205ba3 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Tue, 22 Dec 2026 13:00:29 +0100
-Subject: [PATCH 18/18] tools/libfsimage: check every btrfs tree block that is
+Subject: [PATCH 18/20] tools/libfsimage: check every btrfs tree block that is
  read
 
 Only btrfs_search_slot() checked the blocks it read. next_leaf() did not,
@@ -70,10 +70,10 @@ index becbda82b5..467f6ddcd4 100644
  
  static int balance_level(struct btrfs_trans_handle *trans,
 diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
-index 8ac55de78c..39f32f636b 100644
+index 6b4222b89c..6925f18ffb 100644
 --- a/tools/libfsimage/btrfs/fsys_btrfs.c
 +++ b/tools/libfsimage/btrfs/fsys_btrfs.c
-@@ -372,7 +372,7 @@ static int decompress_lzo(struct btrfs_root *root, unsigned char *inbuf,
+@@ -376,7 +376,7 @@ static int decompress_lzo(struct btrfs_root *root, unsigned char *inbuf,
              return -EIO;
          in_len = read_compress_length(inbuf);
  
@@ -82,7 +82,7 @@ index 8ac55de78c..39f32f636b 100644
              debug("bad compress length %lu", (unsigned long)in_len);
              return -EIO;
          }
-@@ -783,6 +783,7 @@ read_file(struct btrfs_file *file, char *buf, size_t len, uint64_t offset)
+@@ -798,6 +798,7 @@ read_file(struct btrfs_file *file, char *buf, size_t len, uint64_t offset)
      int ret;
      int extent_type;
      int compression;
@@ -90,7 +90,7 @@ index 8ac55de78c..39f32f636b 100644
  
      debug("read %lu bytes from offset %lu\n", len, offset);
  
-@@ -836,7 +837,19 @@ read_file(struct btrfs_file *file, char *buf, size_t len, uint64_t offset)
+@@ -851,7 +852,19 @@ read_file(struct btrfs_file *file, char *buf, size_t len, uint64_t offset)
          if (found_key.type != key.type)
              break;
          fi = btrfs_item_ptr(leaf, path.slots[0], struct btrfs_file_extent_item);

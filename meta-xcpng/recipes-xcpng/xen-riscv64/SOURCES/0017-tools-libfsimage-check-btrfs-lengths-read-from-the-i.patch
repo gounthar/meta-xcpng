@@ -1,6 +1,6 @@
-From ab1e850caf242eb179cf97dc2a4c05603557dae7 Mon Sep 17 00:00:00 2001
+From 61e7d00b8c5aa32aed8a551821c704f1b648d38c Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
-Date: Thu, 24 Dec 2026 14:45:53 +0100
+Date: Thu, 24 Dec 2026 15:02:08 +0100
 Subject: [PATCH 17/20] tools/libfsimage: check btrfs lengths read from the
  image
 
@@ -18,11 +18,11 @@ or decompressed, so refuse larger ones.
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- tools/libfsimage/btrfs/fsys_btrfs.c | 57 +++++++++++++++++++++++++----
- 1 file changed, 50 insertions(+), 7 deletions(-)
+ tools/libfsimage/btrfs/fsys_btrfs.c | 42 ++++++++++++++++++++++++-----
+ 1 file changed, 36 insertions(+), 6 deletions(-)
 
 diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
-index 76d1faa44e..6925f18ffb 100644
+index 76d1faa44e..6b4222b89c 100644
 --- a/tools/libfsimage/btrfs/fsys_btrfs.c
 +++ b/tools/libfsimage/btrfs/fsys_btrfs.c
 @@ -297,7 +297,8 @@ next:
@@ -35,7 +35,7 @@ index 76d1faa44e..6925f18ffb 100644
  #define BTRFS_MAX_UNCOMPRESSED  (128 * 1024)
  
  /* Copied from btrfs-progs/cmds-restore.c */
-@@ -357,16 +358,25 @@ static int decompress_lzo(struct btrfs_root *root, unsigned char *inbuf,
+@@ -357,13 +358,22 @@ static int decompress_lzo(struct btrfs_root *root, unsigned char *inbuf,
          return -EIO;
      }
  
@@ -57,11 +57,7 @@ index 76d1faa44e..6925f18ffb 100644
 +            return -EIO;
          in_len = read_compress_length(inbuf);
  
--        if ((tot_in + LZO_LEN + in_len) > tot_len) {
-+        if (in_len > tot_len - tot_in - LZO_LEN) {
-             debug("bad compress length %lu", (unsigned long)in_len);
-             return -EIO;
-         }
+         if ((tot_in + LZO_LEN + in_len) > tot_len) {
 @@ -553,8 +563,10 @@ fill_buffer(char *in_buf, u64 in_len, u64 in_offset,
          return 0;
      if (in_offset >= (out_offset + out_len))
@@ -125,35 +121,7 @@ index 76d1faa44e..6925f18ffb 100644
          ret = fill_buffer(in_buf, num_bytes, in_offset,
                            out_buf, out_len, out_offset,
                            file_size);
-@@ -769,6 +798,7 @@ read_file(struct btrfs_file *file, char *buf, size_t len, uint64_t offset)
-     int ret;
-     int extent_type;
-     int compression;
-+    u32 item_size;
- 
-     debug("read %lu bytes from offset %lu\n", len, offset);
- 
-@@ -822,7 +852,19 @@ read_file(struct btrfs_file *file, char *buf, size_t len, uint64_t offset)
-         if (found_key.type != key.type)
-             break;
-         fi = btrfs_item_ptr(leaf, path.slots[0], struct btrfs_file_extent_item);
-+        item_size = btrfs_item_size_nr(leaf, path.slots[0]);
-+        if (item_size < offsetof(struct btrfs_file_extent_item, disk_bytenr)) {
-+            debug("file extent item too small");
-+            ret = -EIO;
-+            goto out;
-+        }
-         extent_type = btrfs_file_extent_type(leaf, fi);
-+        if (extent_type != BTRFS_FILE_EXTENT_INLINE &&
-+            item_size < sizeof(*fi)) {
-+            debug("file extent item too small");
-+            ret = -EIO;
-+            goto out;
-+        }
-         compression = btrfs_file_extent_compression(leaf, fi);
-         if (compression >= BTRFS_COMPRESS_LAST) {
-             debug("compression type %d not supported", compression);
-@@ -852,7 +894,8 @@ next:
+@@ -852,7 +881,8 @@ next:
      }
  
  done:

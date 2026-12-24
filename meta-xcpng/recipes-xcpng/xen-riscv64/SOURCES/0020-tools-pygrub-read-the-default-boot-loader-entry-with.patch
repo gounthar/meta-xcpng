@@ -1,4 +1,4 @@
-From 8e40a5967d4647d0c24e92414a67e5156aebb5e4 Mon Sep 17 00:00:00 2001
+From 0b37322e198db745e2d559880f461aa42c9f8681 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Thu, 24 Dec 2026 14:45:54 +0100
 Subject: [PATCH 20/20] tools/pygrub: read the default boot loader entry with

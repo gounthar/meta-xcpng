@@ -1,13 +1,14 @@
-From 6565fcf10125616d505b81a0ab7572a2c18a1d8e Mon Sep 17 00:00:00 2001
+From c6378e58cbdaa15aec8d59d42d8884cd41ffb6d5 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Wed, 23 Dec 2026 23:47:32 +0100
 Subject: [PATCH] xen/riscv: map over page tables left by an earlier mapping
 
 destroy_xen_mappings() clears the entries but keeps the page tables. When
-the same virtual range is used again and both addresses are aligned for a
-superpage, pt_update_entry() finds the old table at the target level and
-returns -EINVAL. vmap() and ioremap() then return NULL. A release build
-prints nothing.
+the same virtual range is used again and the new mapping could use a
+superpage (both addresses have the same offset in it, and a whole one
+fits), pt_update_entry() finds the old table at the target level and
+returns -EINVAL. vmap_contig() and ioremap() then return NULL. A release
+build prints nothing.
 
 Seen on a SpacemiT K3 with a 27 MB initrd for a dom0less domain: the
 kernel's mapping had left its tables, and Xen stopped with "Unable to map
@@ -22,7 +23,7 @@ Tested in QEMU with 1600 4k pages mapped and unmapped, then 1027 pages
 aligned for a superpage in the same range, three times: fails each time
 without this change, and works with it, with the data checked through the
 directmap. On the K3, the 27 MB initrd that failed is mapped and its domain
-starts, in two boots.
+starts.
 
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>

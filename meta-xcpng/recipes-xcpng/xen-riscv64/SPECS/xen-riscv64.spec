@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.9.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.10.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -47,6 +47,27 @@ Patch7: 0007-xen-riscv-don-t-run-past-the-range-when-a-page-table.patch
 Patch8: 0008-xen-riscv-refuse-to-change-a-part-of-a-superpage.patch
 # A guest that never traps could keep its physical CPU
 Patch9: 0009-xen-riscv-handle-pending-softirqs-before-a-vCPU-firs.patch
+# Removing a guest could stall while another domain still used its pages
+Patch10: 0010-xen-riscv-make-progress-in-relinquish_memory.patch
+# pygrub: read btrfs with LZO and zstd, like Fedora's images, and check the
+# lengths read from the disk
+Patch11: 0011-tools-libfsimage-build-the-btrfs-reader-with-LZO-sup.patch
+Patch12: 0012-tools-libfsimage-bound-btrfs-LZO-output-by-the-buffe.patch
+Patch13: 0013-tools-libfsimage-honour-the-offset-of-compressed-btr.patch
+Patch14: 0014-tools-libfsimage-fix-reading-of-compressed-inline-bt.patch
+Patch15: 0015-tools-libfsimage-add-zstd-support-to-the-btrfs-reade.patch
+Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-for-th.patch
+Patch17: 0017-tools-libfsimage-check-btrfs-lengths-read-from-the-i.patch
+Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
+# pygrub: two failures on valid grub.cfg files, then the default entry of a
+# grub.cfg that uses blscfg, like Fedora's
+Patch19: 0019-tools-pygrub-fix-two-failures-on-valid-grub2-configu.patch
+Patch20: 0020-tools-pygrub-read-the-default-boot-loader-entry-with.patch
+# libfsimage: a disk cut off inside a file, and very large plain extents
+Patch21: 0021-tools-libfsimage-report-a-short-read-of-a-btrfs-exte.patch
+Patch22: 0022-tools-libfsimage-read-only-the-needed-part-of-plain-.patch
+# libfsimage: the btrfs plugin did not load with our LDFLAGS
+Patch23: 0023-tools-libfsimage-load-the-btrfs-plugin-when-LDFLAGS-.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -144,6 +165,20 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 7 -p1
 %patch -P 8 -p1
 %patch -P 9 -p1
+%patch -P 10 -p1
+%patch -P 11 -p1
+%patch -P 12 -p1
+%patch -P 13 -p1
+%patch -P 14 -p1
+%patch -P 15 -p1
+%patch -P 16 -p1
+%patch -P 17 -p1
+%patch -P 18 -p1
+%patch -P 19 -p1
+%patch -P 20 -p1
+%patch -P 21 -p1
+%patch -P 22 -p1
+%patch -P 23 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -199,6 +234,12 @@ ln -s xen-%{version}-%{release} %{buildroot}/boot/xen
 # against (dune: Library "xenstore.unix" not found). oxenstored is a
 # native executable and has them linked in.
 rm -rf %{buildroot}%{_libdir}/ocaml/xenstore %{buildroot}%{_libdir}/ocaml/xenbus
+# libfsimage skips a plugin that does not load, without a message: load each
+# one here, as it does (1 is RTLD_LAZY)
+for f in %{buildroot}%{_libdir}/xenfsimage/*/fsimage.so; do
+    LD_LIBRARY_PATH=%{buildroot}%{_libdir} python3 -c \
+        'import ctypes, sys; ctypes.CDLL(sys.argv[1], mode=1).fsi_init_plugin' "$f"
+done
 # Split the installed tree by pattern; everything not claimed goes to -tools
 cd %{buildroot}
 find . \( -type f -o -type l \) | sed 's|^\.||' | sort > %{_builddir}/all.files
@@ -244,6 +285,15 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.10.git8c1ccca63a
+- Remove a stopped guest without starting again from the first page each time
+- pygrub reads btrfs file systems with LZO and zstd compression, and checks
+  the lengths it reads from the disk (gounthar/xcpng-riscv64-stack#415)
+- pygrub finds the default entry of Fedora's boot loader configuration, and
+  accepts two more forms of grub.cfg (gounthar/xcpng-riscv64-stack#419)
+- xen-tools needs lzo: remove it from excludepkgs in /etc/dnf/dnf.conf if it
+  is there
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.9.git8c1ccca63a
 - Fix three bugs in the code that changes Xen's page tables: wrong address for
   a non-cacheable mapping, a walk past the end of the range when a table is

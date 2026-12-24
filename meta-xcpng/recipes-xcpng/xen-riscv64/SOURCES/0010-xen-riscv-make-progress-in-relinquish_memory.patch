@@ -1,0 +1,122 @@
+From e30474258ca251d2942d290ae9eaa3203befa433 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 09:48:08 +0100
+Subject: [PATCH] xen/riscv: make progress in relinquish_memory()
+
+relinquish_memory() walks the domain's page list from the head after
+every continuation. Pages that another domain still references are not
+freed, so they stay on the list and are walked again each time. If the
+walk over them takes longer than the time between two preemptions, the
+hypercall never gets past them, and the vCPU that destroys the domain is
+stuck in it.
+
+Move each page to a second list as it is handled, as x86 does.
+
+Measured in QEMU: a 4 GiB guest destroyed while its device model still
+mapped 6605 of its pages, one run each. "xl destroy" includes about 10 s
+in the toolstack before the pages are freed.
+
+                              before    after
+  passes over the page list     8522      917
+  xl destroy                    44 s     15 s
+  RCU stall in the control domain yes      no
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ xen/arch/riscv/domain.c             | 31 +++++++++++++++++++----------
+ xen/arch/riscv/include/asm/domain.h |  1 +
+ xen/arch/riscv/include/asm/mm.h     |  4 ++++
+ 3 files changed, 25 insertions(+), 11 deletions(-)
+
+diff --git a/xen/arch/riscv/domain.c b/xen/arch/riscv/domain.c
+index 7584b72205..b3383f07fa 100644
+--- a/xen/arch/riscv/domain.c
++++ b/xen/arch/riscv/domain.c
+@@ -857,24 +857,28 @@ int arch_domain_teardown(struct domain *d)
+ 
+ static int relinquish_memory(struct domain *d, struct page_list_head *list)
+ {
+-    struct page_info *page, *tmp;
++    struct page_info *page;
+     int ret = 0;
+ 
+     /* Use a recursive lock, as we may enter 'free_domheap_page'. */
+     rspin_lock(&d->page_alloc_lock);
+ 
+-    page_list_for_each_safe( page, tmp, list )
++    /*
++     * Move every page to relmem_list as it is handled. A page that somebody
++     * else still references is not freed here: left on the list, it would be
++     * walked again after each continuation, and enough of them would keep the
++     * walk from ever getting past them.
++     */
++    while ( (page = page_list_remove_head(list)) )
+     {
+-        /* Grab a reference to the page so it won't disappear from under us. */
++        page_list_add_tail(page, &d->arch.relmem_list);
++
++        /*
++         * Grab a reference to the page so it won't disappear from under us.
++         * Without one, someone is freeing this page and has already committed
++         * to doing so: arch_free_heap_page() takes it off either list.
++         */
+         if ( unlikely(!get_page(page, d)) )
+-            /*
+-             * Couldn't get a reference -- someone is freeing this page and
+-             * has already committed to doing so, so no more to do here.
+-             *
+-             * Note that the page must be left on the list, a list_del
+-             * here will clash with the list_del done by the other
+-             * party in the race and corrupt the list head.
+-             */
+             continue;
+ 
+         put_page_alloc_ref(page);
+@@ -887,6 +891,9 @@ static int relinquish_memory(struct domain *d, struct page_list_head *list)
+         }
+     }
+ 
++    /* The remaining pages go away with their last reference. */
++    page_list_move(list, &d->arch.relmem_list);
++
+  out:
+     rspin_unlock(&d->page_alloc_lock);
+ 
+@@ -985,6 +992,8 @@ int arch_domain_create(struct domain *d,
+     if ( is_idle_domain(d) )
+         return 0;
+ 
++    INIT_PAGE_LIST_HEAD(&d->arch.relmem_list);
++
+     init_guest_isa(d);
+ 
+     /*
+diff --git a/xen/arch/riscv/include/asm/domain.h b/xen/arch/riscv/include/asm/domain.h
+index b11ccdd85a..85eae9c410 100644
+--- a/xen/arch/riscv/include/asm/domain.h
++++ b/xen/arch/riscv/include/asm/domain.h
+@@ -158,6 +158,7 @@ struct arch_domain {
+ 
+     /* Continuable domain_relinquish_resources(). */
+     unsigned int rel_priv;
++    struct page_list_head relmem_list;
+ };
+ 
+ #include <xen/sched.h>
+diff --git a/xen/arch/riscv/include/asm/mm.h b/xen/arch/riscv/include/asm/mm.h
+index c5212b4238..05b6ac884e 100644
+--- a/xen/arch/riscv/include/asm/mm.h
++++ b/xen/arch/riscv/include/asm/mm.h
+@@ -391,4 +391,8 @@ void *early_fdt_map(paddr_t fdt_paddr);
+ 
+ void free_init_memory(void);
+ 
++/* A dying domain's pages are on one of two lists: see relinquish_memory(). */
++#define arch_free_heap_page(d, pg) \
++    page_list_del2(pg, page_to_list(d, pg), &(d)->arch.relmem_list)
++
+ #endif /* RISCV_MM_H */
+-- 
+2.47.3
+

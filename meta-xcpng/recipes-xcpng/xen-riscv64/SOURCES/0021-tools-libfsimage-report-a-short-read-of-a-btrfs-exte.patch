@@ -1,0 +1,31 @@
+From c083214650613d154dbf424a21cb2df9b7a27d5a Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 15:22:44 +0100
+Subject: [PATCH 21/22] tools/libfsimage: report a short read of a btrfs extent
+
+If the disk ends before the extent does, read_extent() returned the
+number of bytes that it did read as if they were file data. pygrub copies
+until a read returns nothing, so a damaged disk gave it an endless file.
+Return an error.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ tools/libfsimage/btrfs/fsys_btrfs.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
+index 6925f18ffb..a25f779dec 100644
+--- a/tools/libfsimage/btrfs/fsys_btrfs.c
++++ b/tools/libfsimage/btrfs/fsys_btrfs.c
+@@ -736,6 +736,7 @@ static ssize_t read_extent(struct btrfs_root *root,
+         /* Need both checks, or we miss negative values due to u64 conversion */
+         if (ret < 0 || ret < length) {
+             debug("read error\n");
++            ret = -EIO;
+             goto out;
+         }
+ 
+-- 
+2.47.3
+

@@ -56,7 +56,7 @@ Patch12: 0012-tools-libfsimage-bound-btrfs-LZO-output-by-the-buffe.patch
 Patch13: 0013-tools-libfsimage-honour-the-offset-of-compressed-btr.patch
 Patch14: 0014-tools-libfsimage-fix-reading-of-compressed-inline-bt.patch
 Patch15: 0015-tools-libfsimage-add-zstd-support-to-the-btrfs-reade.patch
-Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-from-t.patch
+Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-for-th.patch
 Patch17: 0017-tools-libfsimage-check-btrfs-lengths-read-from-the-i.patch
 Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
 # pygrub: two failures on valid grub.cfg files, then the default entry of a
@@ -275,8 +275,10 @@ done
 - Remove a stopped guest without starting again from the first page each time
 - pygrub reads btrfs file systems with LZO and zstd compression, and checks
   the lengths it reads from the disk (gounthar/xcpng-riscv64-stack#415)
-- pygrub finds the default entry of Fedora's boot loader configuration
-  (gounthar/xcpng-riscv64-stack#419)
+- pygrub finds the default entry of Fedora's boot loader configuration, and
+  accepts two more forms of grub.cfg (gounthar/xcpng-riscv64-stack#419)
+- xen-tools needs lzo: remove it from excludepkgs in /etc/dnf/dnf.conf if it
+  is there
 
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.9.git8c1ccca63a
 - Fix three bugs in the code that changes Xen's page tables: wrong address for

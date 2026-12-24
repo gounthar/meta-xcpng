@@ -1,23 +1,36 @@
-From b4ae41e21558d8fef386615641e759eb566a9d21 Mon Sep 17 00:00:00 2001
+From d710913b69e35793a9d35c10e65520b38cf28a46 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
-Date: Tue, 22 Dec 2026 12:24:47 +0100
-Subject: [PATCH 16/18] tools/libfsimage: size the btrfs inline buffer from the
- item
+Date: Thu, 24 Dec 2026 14:45:53 +0100
+Subject: [PATCH 16/20] tools/libfsimage: size the btrfs inline buffer for the
+ largest item
 
 An inline file can be larger than 4096 bytes when the sector size is.
-Allocate the buffer from the length of the item.
+Linux compresses at most 128 KiB at once, so allocate that and refuse an
+item that claims more. Check the 64-bit value from the disk: a claimed
+size of 0xffffffff is -1 in an int, and any buffer whose size is computed
+from that is too small for the copy that follows.
 
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- tools/libfsimage/btrfs/fsys_btrfs.c | 30 ++++++++++++++++++-----------
- 1 file changed, 19 insertions(+), 11 deletions(-)
+ tools/libfsimage/btrfs/fsys_btrfs.c | 43 +++++++++++++++++++----------
+ 1 file changed, 29 insertions(+), 14 deletions(-)
 
 diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
-index 0b27119e70..f6f46ee902 100644
+index 0b27119e70..76d1faa44e 100644
 --- a/tools/libfsimage/btrfs/fsys_btrfs.c
 +++ b/tools/libfsimage/btrfs/fsys_btrfs.c
-@@ -574,11 +574,11 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
+@@ -297,6 +297,9 @@ next:
+     return 0;
+ }
+ 
++/* Linux never writes a larger compressed extent */
++#define BTRFS_MAX_UNCOMPRESSED  (128 * 1024)
++
+ /* Copied from btrfs-progs/cmds-restore.c */
+ #define LZO_LEN 4
+ 
+@@ -574,11 +577,11 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
      struct extent_buffer *leaf = path->nodes[0];
      struct btrfs_file_extent_item *fi;
      unsigned long ptr;
@@ -31,7 +44,7 @@ index 0b27119e70..f6f46ee902 100644
      u64 ram_size;
      ssize_t ret;
  
-@@ -588,13 +588,20 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
+@@ -588,36 +591,48 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
      len = btrfs_file_extent_inline_len(leaf, path->slots[0], fi);
      inline_item_len = btrfs_file_extent_inline_item_len(leaf,
              btrfs_item_nr(path->slots[0]));
@@ -56,7 +69,17 @@ index 0b27119e70..f6f46ee902 100644
  
      /*
       * ram_bytes is the size of the file, but the compressed data may hold
-@@ -605,19 +612,20 @@ read_inline(struct btrfs_root *root, struct btrfs_path *path,
+-     * the whole sector.
++     * the whole sector.  Use the 64-bit value: len is truncated.
+      */
+-    ram_size = (u64)len + root->sectorsize - 1;
+-    ram_size -= ram_size % root->sectorsize;
++    if (btrfs_file_extent_ram_bytes(leaf, fi) > BTRFS_MAX_UNCOMPRESSED) {
++        debug("compressed inline extent too large");
++        ret = -EIO;
++        goto out;
++    }
++    ram_size = BTRFS_MAX_UNCOMPRESSED;
      comp_buf = calloc(1, ram_size);
      if (!comp_buf) {
          debug("not enough memory");

@@ -1,6 +1,6 @@
-From fae1d63f0532966ca668760eb5d06e64fae58605 Mon Sep 17 00:00:00 2001
+From 8e40a5967d4647d0c24e92414a67e5156aebb5e4 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
-Date: Thu, 24 Dec 2026 12:48:25 +0100
+Date: Thu, 24 Dec 2026 14:45:54 +0100
 Subject: [PATCH 20/20] tools/pygrub: read the default boot loader entry with
  blscfg
 
@@ -9,11 +9,15 @@ reads the entries from files in /boot/loader/entries. pygrub ignored it
 and found no kernel.
 
 libfsimage can't list a directory, but grubenv names the default entry in
-saved_entry. Read that entry and put it where blscfg is. The other
-entries can't be chosen. If the entry can't be used, go on as before.
+saved_entry. Read that entry and add it after the menuentries, which keep
+their numbers. The other entries can't be chosen.
+
+Boot it if the last default in grub.cfg is saved_entry, or if there is
+nothing else to boot. In all other cases, and if the entry can't be used,
+boot the same menuentry as before.
 
 The guest writes these files, and an entry can use a variable many times,
-so limit the length of the variables and of the command line.
+so limit the length of the command line.
 
 pygrub can only pass one initrd: take the last one that isn't a variable,
 because microcode comes first.
@@ -26,15 +30,15 @@ before.
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- tools/pygrub/src/GrubConf.py | 89 ++++++++++++++++++++++++++++++++++++
- tools/pygrub/src/pygrub      | 36 +++++++++++++++
- 2 files changed, 125 insertions(+)
+ tools/pygrub/src/GrubConf.py | 91 ++++++++++++++++++++++++++++++++++++
+ tools/pygrub/src/pygrub      | 36 ++++++++++++++
+ 2 files changed, 127 insertions(+)
 
 diff --git a/tools/pygrub/src/GrubConf.py b/tools/pygrub/src/GrubConf.py
-index d904b061de..b82286944d 100644
+index d904b061de..acd0bfb1fe 100644
 --- a/tools/pygrub/src/GrubConf.py
 +++ b/tools/pygrub/src/GrubConf.py
-@@ -362,8 +362,80 @@ class Grub2Image(_GrubImage):
+@@ -362,8 +362,82 @@ class Grub2Image(_GrubImage):
                  'search': None}
  
  class Grub2ConfigFile(_GrubConfigFile):
@@ -44,11 +48,10 @@ index d904b061de..b82286944d 100644
 +
      def __init__(self, fn = None):
          _GrubConfigFile.__init__(self, fn)
-+        # Where the boot loader entries go in the list, if blscfg is used
-+        self.bls_index = None
++        self.uses_bls = False
 +        self.bls_vars = {}
-+        self.default_set = False
-+        self.default_saved = False
++        # The last line of grub.cfg that sets default
++        self.last_default = ""
 +
 +    def bls_image(self, buf, env):
 +        """Return the image that a Boot Loader Specification entry describes.
@@ -107,54 +110,57 @@ index d904b061de..b82286944d 100644
 +        return Grub2Image(title or kernel, lines)
 +
 +    def add_bls_image(self, img):
-+        self.images.insert(self.bls_index, img)
-+        # The entry is the saved default, so use it unless grub.cfg says
-+        # something else
-+        if self.default_saved or not self.default_set:
-+            self.default = str(self.bls_index)
++        # Add it last, so that the other images keep their numbers
++        index = len(self.images)
++        self.images.append(img)
++        if "saved_entry}" in self.last_default:
++            self.default = str(index)
++        elif self.default >= index:
++            # There was no such image, and the first one was used
++            self.default = "0"
  
      def new_image(self, title, lines):
          return Grub2Image(title, lines)
-@@ -393,6 +465,19 @@ class Grub2ConfigFile(_GrubConfigFile):
+@@ -393,6 +467,19 @@ class Grub2ConfigFile(_GrubConfigFile):
              if l.startswith('#'):
                  continue
  
 +            # variables that boot loader entries use, kernelopts is in an "if"
 +            m = re.match(r'set (kernelopts|tuned_params)="(.*)"$', l)
-+            if m and len(m.group(2)) <= self.BLS_MAX:
++            if m:
 +                self.bls_vars[m.group(1)] = m.group(2)
 +
 +            # also in an "if", where the rest of this function ignores it.
-+            # Fedora sets another default there, for failed boots only.
++            # Skip the values for one boot (next_entry) and for failed boots
++            # (Fedora's 08_fallback_counting, the only one without quotes).
 +            if l.startswith("set default="):
-+                if "saved_entry}" in l:
-+                    self.default_saved = True
-+                elif "$" not in l:
-+                    self.default_set = True
++                if "next_entry}" not in l and \
++                   not (in_if and l == "set default=1"):
++                    self.last_default = l
 +
              # skip function declarations
              if l.startswith('function'):
                  in_function = True
-@@ -442,6 +527,10 @@ class Grub2ConfigFile(_GrubConfigFile):
+@@ -442,6 +529,10 @@ class Grub2ConfigFile(_GrubConfigFile):
  
              (com, arg) = grub_exact_split(l, 2)
  
 +            if com == "blscfg":
-+                self.bls_index = len(self.images)
++                self.uses_bls = True
 +                continue
 +
              if com == "set":
                  (com,arg) = grub2_handle_set(arg)
  
 diff --git a/tools/pygrub/src/pygrub b/tools/pygrub/src/pygrub
-index 17447c8af3..521f72e588 100755
+index 17447c8af3..fae32e34ad 100755
 --- a/tools/pygrub/src/pygrub
 +++ b/tools/pygrub/src/pygrub
 @@ -610,6 +610,42 @@ class Grub:
          else:
              self.cf.parse(buf.decode())
  
-+        if getattr(self.cf, "bls_index", None) is not None:
++        if getattr(self.cf, "uses_bls", False):
 +            try:
 +                self.read_bls_entry(fs)
 +            except (ValueError, IndexError, IOError) as e:

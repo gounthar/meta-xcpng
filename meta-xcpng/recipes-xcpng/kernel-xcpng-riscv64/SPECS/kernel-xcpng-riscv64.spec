@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 11
+%global pkgrel 12
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -63,6 +63,8 @@ Patch7:  0008-xen-grant-table-let-callers-pick-the-gfp-of-the-fore.patch
 # event upcall (#397)
 Patch8:  0009-riscv-xen-implement-the-wallclock.patch
 Patch9:  0010-riscv-xen-don-t-lose-an-IPI-that-arrives-during-an-u.patch
+# The kernel could panic when the grant table grew while some grants were free
+Patch10: 0011-xen-grants-fix-the-free-list-when-growing-the-table.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -97,7 +99,8 @@ This package has no files: it pulls in the current kernel.
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental), the files
 Requires(post): kmod
 Provides: kernel-uname-r = %{uname}
-# dnf then installs a new release next to the old ones and keeps the last three
+# dnf then installs a new release next to the old ones, at most three. What
+# keeps them from "dnf autoremove" is a service of xcpng-riscv64-dom0
 Provides: installonlypkg(kernel)
 
 %description core
@@ -116,6 +119,7 @@ together, so that a host can go back to the one before.
 %patch -P 7 -p1
 %patch -P 8 -p1
 %patch -P 9 -p1
+%patch -P 10 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -215,6 +219,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.12
+- Fix two kernel panics when the grant table grows while some grants are free
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.11
 - Put the +bN of a rebuild in the kernel's version too
 - Keep the initrd with "rpm -U", and don't choose a kernel whose initrd failed

@@ -1,0 +1,85 @@
+From bf2ace45af1be55c17666cbbbcdbc8730bbaa206 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 16:36:32 +0100
+Subject: [PATCH] xen/grants: fix the free list when growing the table
+
+Two pointers can be stale when the grant table grows while some grants
+are still free.
+
+gnttab_free_tail_ptr references the variable that holds the first of the
+consecutive free grants at the end of the table. When it is NULL,
+grow_gnttab_list() sets it to the entry of the first new grant. But that
+entry holds the number of the second new grant. The variable that holds
+the first one is the entry of the previous last free grant.
+
+The next multi-grant request then starts one grant too late. When it is
+as large as the new area, it ends one grant past the end of the table.
+get_free_entries_seq() then reads the list entry of that grant. If the
+list page does not exist, this is a NULL pointer dereference:
+
+  Unable to handle kernel NULL pointer dereference at virtual address 0
+  epc : gnttab_alloc_grant_reference_seq+0x98/0x2fc
+  xen_grant_dma_map_phys+0x94/0x11c
+  xen_grant_dma_map_sg+0x70/0xe4
+  __dma_map_sg_attrs+0x104/0x25c
+  drm_gem_shmem_get_pages_sgt+0x8e/0xf4
+  virtio_gpu_object_create+0x82/0x2bc
+
+Here 512 grants were requested with a table of 0x7200 entries, and the
+range started at 0x7201. If the list page exists, the caller silently
+gets a grant reference that is not in the table.
+
+gnttab_last_free is stale after get_free_entries_seq() took all grants
+of that tail while others are free: it is then an allocated grant, and
+the free list ends where gnttab_free_tail_ptr points.
+gnttab_set_free() still links the new grants behind gnttab_last_free.
+They are counted as free but are not in the list, and
+get_free_entries() can run past its end.
+
+Fix both in gnttab_set_free(), where the previous end of the list is
+still known.
+
+The first problem was seen once in a riscv64 guest with virtio-gpu and
+grant mappings. Reading the code for its fix showed the second one. A
+user space build of these functions, with 1200 runs of random requests,
+failed in 19 runs with only the first part of this change, and in none
+with both.
+
+Fixes: 02a9e681a3f7 ("xen/grants: support allocating consecutive grants")
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ drivers/xen/grant-table.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/xen/grant-table.c b/drivers/xen/grant-table.c
+index a6abf1ccd54c..3d6544b107a9 100644
+--- a/drivers/xen/grant-table.c
++++ b/drivers/xen/grant-table.c
+@@ -365,7 +365,13 @@ static void gnttab_set_free(unsigned int start, unsigned int n)
+ 		gnttab_free_head = start;
+ 		gnttab_free_tail_ptr = &gnttab_free_head;
+ 	} else {
+-		gnttab_entry(gnttab_last_free) = start;
++		/* gnttab_last_free is not free when the whole tail was allocated */
++		if (!gnttab_free_tail_ptr)
++			gnttab_free_tail_ptr = __gnttab_entry(gnttab_last_free);
++		if (*gnttab_free_tail_ptr == GNTTAB_LIST_END)
++			*gnttab_free_tail_ptr = start;
++		else
++			gnttab_entry(gnttab_last_free) = start;
+ 	}
+ 	gnttab_free_count += n;
+ 	gnttab_last_free = i;
+@@ -770,9 +776,6 @@ static int grow_gnttab_list(unsigned int more_frames)
+ 
+ 	gnttab_set_free(gnttab_size, extra_entries);
+ 
+-	if (!gnttab_free_tail_ptr)
+-		gnttab_free_tail_ptr = __gnttab_entry(gnttab_size);
+-
+ 	nr_grant_frames = new_nr_grant_frames;
+ 	gnttab_size += extra_entries;
+ 
+-- 
+2.47.3
+

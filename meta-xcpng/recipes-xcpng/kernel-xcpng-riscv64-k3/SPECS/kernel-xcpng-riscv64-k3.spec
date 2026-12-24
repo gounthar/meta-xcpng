@@ -1,13 +1,13 @@
 # Linux for a Xen dom0 on boards with the SpacemiT K3: the vendor's 6.18.3 tree
 # (tag k3-br-v1.0.10) plus the RISC-V Xen support and our fixes. The tree is
-# branch k3/dom0-1224g of gounthar/linux-xen-riscv, which has every patch as a
-# commit.
+# branch k3/dom0-1224h of gounthar/linux-xen-riscv, which has every patch but
+# Patch0 as a commit.
 #
 # kernel-xcpng-riscv64 has no drivers for this board. The config is the one that
 # the lab's K3 dom0 runs, with its drivers built in, plus the options that a
 # server expects (Source2, the same file as in kernel-xcpng-riscv64).
 
-%global rev 0a7ef90d3356
+%global rev b368e059fcaa
 %global krel 0.k3.20261224.git%{rev}
 %global pkgrel 5
 # The package's release, with the +bN of a rebuild, so that any two builds have
@@ -31,10 +31,13 @@ Version: 6.18.3
 Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental)
 License: GPL-2.0-only
-URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1224g
+URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1224h
 Source0: linux-xen-riscv64-k3-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64-k3.config
 Source2: kernel-xcpng-riscv64-server.config
+
+# The kernel could panic when the grant table grew while some grants were free
+Patch0:  0001-xen-grants-fix-the-free-list-when-growing-the-table.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -75,7 +78,8 @@ This package has no files: it pulls in the current kernel.
 Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental), the files
 Requires(post): kmod
 Provides: kernel-uname-r = %{uname}
-# dnf then installs a new release next to the old ones and keeps the last three
+# dnf then installs a new release next to the old ones, at most three. What
+# keeps them from "dnf autoremove" is a service of xcpng-riscv64-dom0
 Provides: installonlypkg(kernel)
 # Both move the link /boot/vmlinuz-xcpng to their own kernel
 Conflicts: kernel-xcpng-riscv64-core
@@ -86,6 +90,7 @@ together, so that a host can go back to the one before.
 
 %prep
 %setup -q -n linux-xen-riscv64-k3-%{rev}
+%patch -P 0 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -181,10 +186,15 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
-* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.5
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.gitb368e059fcaa.5
 - Really don't take the place of the generic kernel on new hosts: only the -core
   package provides kernel-uname-r
 - Check that the build keeps every option of the board's config
+- Fix two kernel panics when the grant table grows while some grants are free
+- Load firmware files packed with xz, as AlmaLinux ships them
+  (gounthar/xcpng-riscv64-stack#472)
+- Video decoder and encoder: check the length of SEI user data, and clean up
+  when open or the start of a stream fails
 
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.4
 - Don't take the place of the generic kernel on new hosts: provide its name

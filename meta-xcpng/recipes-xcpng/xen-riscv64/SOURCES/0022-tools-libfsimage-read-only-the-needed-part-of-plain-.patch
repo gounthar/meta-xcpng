@@ -1,0 +1,81 @@
+From 1586fd64cc7ae1efa4159b62e1e3e1fe5e5712d0 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 15:22:44 +0100
+Subject: [PATCH 22/22] tools/libfsimage: read only the needed part of plain
+ btrfs extents
+
+read_extent() read a whole extent into memory for each call, whatever the
+caller asked for. The size comes from the disk: an extent that claims 1
+GB used 1 GB of memory. Read only the bytes that go into the buffer of
+the caller. Also refuse an item that refers to data beyond its extent.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ tools/libfsimage/btrfs/fsys_btrfs.c | 38 +++++++++++++++++++++--------
+ 1 file changed, 28 insertions(+), 10 deletions(-)
+
+diff --git a/tools/libfsimage/btrfs/fsys_btrfs.c b/tools/libfsimage/btrfs/fsys_btrfs.c
+index a25f779dec..b8d4838b6b 100644
+--- a/tools/libfsimage/btrfs/fsys_btrfs.c
++++ b/tools/libfsimage/btrfs/fsys_btrfs.c
+@@ -685,13 +685,37 @@ static ssize_t read_extent(struct btrfs_root *root,
+     offset = btrfs_file_extent_offset(leaf, fi);
+     num_bytes = btrfs_file_extent_num_bytes(leaf, fi);
+     size_left = disk_size;
+-    if (compress == BTRFS_COMPRESS_NONE)
+-        bytenr += offset;
+ 
+     /* we found a hole */
+     if (disk_size == 0)
+         return 0;
+ 
++    if (compress == BTRFS_COMPRESS_NONE) {
++        u64 skip = 0;
++
++        if (offset > disk_size || num_bytes > disk_size - offset) {
++            debug("file extent beyond the data on disk");
++            return -EIO;
++        }
++
++        /* An extent can be large: only read the part that is asked for */
++        if (in_offset < out_offset) {
++            skip = out_offset - in_offset;
++        } else {
++            if (in_offset - out_offset >= out_len)
++                return 0;
++            out_len -= in_offset - out_offset;
++            out_buf += in_offset - out_offset;
++            out_offset = in_offset;
++        }
++        if (skip >= num_bytes || out_offset >= file_size)
++            return 0;
++        size_left = min(num_bytes - skip, min(out_len, file_size - out_offset));
++        bytenr += offset + skip;
++        if (!size_left)
++            return 0;
++    }
++
+     if (compress != BTRFS_COMPRESS_NONE &&
+         (disk_size > BTRFS_MAX_COMPRESSED ||
+          ram_size > BTRFS_MAX_UNCOMPRESSED)) {
+@@ -746,14 +770,8 @@ static ssize_t read_extent(struct btrfs_root *root,
+     }
+ 
+     if (compress == BTRFS_COMPRESS_NONE) {
+-        if (num_bytes > disk_size) {
+-            debug("file extent beyond the data on disk");
+-            ret = -EIO;
+-            goto out;
+-        }
+-        ret = fill_buffer(in_buf, num_bytes, in_offset,
+-                          out_buf, out_len, out_offset,
+-                          file_size);
++        memcpy(out_buf, in_buf, count);
++        ret = count;
+         goto out;
+     }
+ 
+-- 
+2.47.3
+

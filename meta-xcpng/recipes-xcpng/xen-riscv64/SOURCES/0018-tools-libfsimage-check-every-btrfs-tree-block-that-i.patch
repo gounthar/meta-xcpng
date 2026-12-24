@@ -1,14 +1,16 @@
-From da96ddec2931bf593afb7a41d23930264c205ba3 Mon Sep 17 00:00:00 2001
+From 0fc8a71f6a3f653270da649567a773dc9d15a94b Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
 Date: Tue, 22 Dec 2026 13:00:29 +0100
-Subject: [PATCH 18/20] tools/libfsimage: check every btrfs tree block that is
+Subject: [PATCH 18/22] tools/libfsimage: check every btrfs tree block that is
  read
 
-Only btrfs_search_slot() checked the blocks it read. next_leaf() did not,
-so the reader trusted the item offsets and sizes in the later leaves of a
-large file. Check them in read_node_slot(), which all callers use.
+Only btrfs_search_slot() checked the blocks it read. next_leaf() did
+not, so the reader trusted the item offsets and sizes in the later
+leaves of a large file. Check them in read_node_slot(), which all
+callers use.
 
-Also refuse items too small for a file extent, and offsets or sizes whose 32-bit sum wraps.
+Also refuse items too small for a file extent, and offsets or sizes
+whose 32-bit sum wraps.
 
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>

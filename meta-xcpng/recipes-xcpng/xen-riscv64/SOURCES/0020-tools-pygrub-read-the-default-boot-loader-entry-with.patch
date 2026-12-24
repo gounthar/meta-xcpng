@@ -1,7 +1,7 @@
-From 0b37322e198db745e2d559880f461aa42c9f8681 Mon Sep 17 00:00:00 2001
+From b723d5c39441b09ee5a30e8b1ef77c99f4f528ae Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
-Date: Thu, 24 Dec 2026 14:45:54 +0100
-Subject: [PATCH 20/20] tools/pygrub: read the default boot loader entry with
+Date: Thu, 24 Dec 2026 15:22:44 +0100
+Subject: [PATCH 20/22] tools/pygrub: read the default boot loader entry with
  blscfg
 
 Fedora's grub.cfg has no menuentry for Linux. It calls blscfg, which
@@ -14,7 +14,9 @@ their numbers. The other entries can't be chosen.
 
 Boot it if the last default in grub.cfg is saved_entry, or if there is
 nothing else to boot. In all other cases, and if the entry can't be used,
-boot the same menuentry as before.
+boot the same menuentry as before. Defaults for one boot (next_entry) and
+for failed boots (Fedora's boot_counter) don't count. The entry can be
+chosen by its title, but by number only if there is no menuentry.
 
 The guest writes these files, and an entry can use a variable many times,
 so limit the length of the command line.
@@ -30,15 +32,15 @@ before.
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- tools/pygrub/src/GrubConf.py | 91 ++++++++++++++++++++++++++++++++++++
- tools/pygrub/src/pygrub      | 36 ++++++++++++++
- 2 files changed, 127 insertions(+)
+ tools/pygrub/src/GrubConf.py | 97 ++++++++++++++++++++++++++++++++++++
+ tools/pygrub/src/pygrub      | 39 +++++++++++++++
+ 2 files changed, 136 insertions(+)
 
 diff --git a/tools/pygrub/src/GrubConf.py b/tools/pygrub/src/GrubConf.py
-index d904b061de..acd0bfb1fe 100644
+index d904b061de..102f31691d 100644
 --- a/tools/pygrub/src/GrubConf.py
 +++ b/tools/pygrub/src/GrubConf.py
-@@ -362,8 +362,82 @@ class Grub2Image(_GrubImage):
+@@ -362,8 +362,83 @@ class Grub2Image(_GrubImage):
                  'search': None}
  
  class Grub2ConfigFile(_GrubConfigFile):
@@ -49,8 +51,9 @@ index d904b061de..acd0bfb1fe 100644
      def __init__(self, fn = None):
          _GrubConfigFile.__init__(self, fn)
 +        self.uses_bls = False
++        self.bls_index = None
 +        self.bls_vars = {}
-+        # The last line of grub.cfg that sets default
++        # The last value that grub.cfg gives to default
 +        self.last_default = ""
 +
 +    def bls_image(self, buf, env):
@@ -111,7 +114,7 @@ index d904b061de..acd0bfb1fe 100644
 +
 +    def add_bls_image(self, img):
 +        # Add it last, so that the other images keep their numbers
-+        index = len(self.images)
++        index = self.bls_index = len(self.images)
 +        self.images.append(img)
 +        if "saved_entry}" in self.last_default:
 +            self.default = str(index)
@@ -121,7 +124,15 @@ index d904b061de..acd0bfb1fe 100644
  
      def new_image(self, title, lines):
          return Grub2Image(title, lines)
-@@ -393,6 +467,19 @@ class Grub2ConfigFile(_GrubConfigFile):
+@@ -381,6 +456,7 @@ class Grub2ConfigFile(_GrubConfigFile):
+ 
+         in_function = False
+         in_if = False
++        if_counter = False
+         img = None
+         title = ""
+         menu_level=0
+@@ -393,6 +469,23 @@ class Grub2ConfigFile(_GrubConfigFile):
              if l.startswith('#'):
                  continue
  
@@ -132,16 +143,20 @@ index d904b061de..acd0bfb1fe 100644
 +
 +            # also in an "if", where the rest of this function ignores it.
 +            # Skip the values for one boot (next_entry) and for failed boots
-+            # (Fedora's 08_fallback_counting, the only one without quotes).
-+            if l.startswith("set default="):
-+                if "next_entry}" not in l and \
-+                   not (in_if and l == "set default=1"):
-+                    self.last_default = l
++            # (Fedora's 08_fallback_counting).
++            is_if = l.startswith('if')
++            if is_if:
++                if_counter = "boot_counter" in l
++            for v in re.findall(r"""(?:^|;|\bthen\b|\belse\b)\s*(?:set\s+)?"""
++                                r"""default=("[^"]*"|'[^']*'|[^\s;#]*)""", l):
++                if "next_entry}" in v or (if_counter and (in_if or is_if)):
++                    continue
++                self.last_default = v
 +
              # skip function declarations
              if l.startswith('function'):
                  in_function = True
-@@ -442,6 +529,10 @@ class Grub2ConfigFile(_GrubConfigFile):
+@@ -442,6 +535,10 @@ class Grub2ConfigFile(_GrubConfigFile):
  
              (com, arg) = grub_exact_split(l, 2)
  
@@ -153,7 +168,7 @@ index d904b061de..acd0bfb1fe 100644
                  (com,arg) = grub2_handle_set(arg)
  
 diff --git a/tools/pygrub/src/pygrub b/tools/pygrub/src/pygrub
-index 17447c8af3..fae32e34ad 100755
+index 17447c8af3..cab8535229 100755
 --- a/tools/pygrub/src/pygrub
 +++ b/tools/pygrub/src/pygrub
 @@ -610,6 +610,42 @@ class Grub:
@@ -199,6 +214,16 @@ index 17447c8af3..fae32e34ad 100755
      def image_index(self):
          if isinstance(self.cf.default, int):
              sel = self.cf.default
+@@ -808,6 +844,9 @@ def get_entry_idx(cf, entry):
+     # first, see if the given entry is numeric
+     try:
+         idx = int(entry)
++        # The boot loader entry only has a number if there is no other image
++        if idx and idx == getattr(cf, "bls_index", None):
++            return None
+         return idx
+     except ValueError:
+         pass
 -- 
 2.47.3
 

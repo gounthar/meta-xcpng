@@ -63,6 +63,9 @@ Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
 # grub.cfg that uses blscfg, like Fedora's
 Patch19: 0019-tools-pygrub-fix-two-failures-on-valid-grub2-configu.patch
 Patch20: 0020-tools-pygrub-read-the-default-boot-loader-entry-with.patch
+# libfsimage: a disk cut off inside a file, and very large plain extents
+Patch21: 0021-tools-libfsimage-report-a-short-read-of-a-btrfs-exte.patch
+Patch22: 0022-tools-libfsimage-read-only-the-needed-part-of-plain-.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -171,6 +174,8 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 18 -p1
 %patch -P 19 -p1
 %patch -P 20 -p1
+%patch -P 21 -p1
+%patch -P 22 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64

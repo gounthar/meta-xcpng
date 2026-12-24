@@ -8,8 +8,8 @@
 # RISC-V, then the V100 hardware-domain commits (PCI host bridges, MSIs
 # and the grant table for a direct-mapped hwdom from the host DT), and
 # the commit that pins a direct-mapped domain's vCPUs at creation, and
-# the XSA-533 and XSA-541 fixes. The queue is already in the tarball, so
-# this spec applies no patches. Package names
+# the XSA-533 and XSA-541 fixes. The queue is already in the tarball; the
+# patches below came later. Package names
 # follow xen.spec, so that xapi's BuildRequires (xen-devel,
 # xen-dom0-libs-devel, xen-ocaml-devel) resolve.
 
@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.8.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.9.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -40,6 +40,13 @@ Patch4: 0004-tools-xenguest-give-guests-the-host-mmu-type.patch
 # A 27 MB initrd for a dom0less domain stopped Xen on the K3. Upstream
 # staging has the same code (read on 2026-12-23).
 Patch5: 0005-xen-riscv-map-over-page-tables-left-by-an-earlier-mapping.patch
+# Three more bugs in the same code. Upstream has them too (staging
+# 7a502cda36, read on 2026-12-24)
+Patch6: 0006-xen-riscv-ignore-the-attribute-bits-in-pte_to_paddr.patch
+Patch7: 0007-xen-riscv-don-t-run-past-the-range-when-a-page-table.patch
+Patch8: 0008-xen-riscv-refuse-to-change-a-part-of-a-superpage.patch
+# A guest that never traps could keep its physical CPU
+Patch9: 0009-xen-riscv-handle-pending-softirqs-before-a-vCPU-firs.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -133,6 +140,10 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 3 -p1
 %patch -P 4 -p1
 %patch -P 5 -p1
+%patch -P 6 -p1
+%patch -P 7 -p1
+%patch -P 8 -p1
+%patch -P 9 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -233,6 +244,13 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.9.git8c1ccca63a
+- Fix three bugs in the code that changes Xen's page tables: wrong address for
+  a non-cacheable mapping, a walk past the end of the range when a table is
+  missing, and a superpage changed when only a part was asked for (gounthar/xcpng-riscv64-stack#468)
+- Handle pending softirqs before a vCPU runs for the first time: a guest that
+  never traps kept its physical CPU (gounthar/xcpng-riscv64-stack#476)
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.8.git8c1ccca63a
 - Map over page tables left by an earlier mapping: Xen stopped at boot with
   some initrd sizes (gounthar/xcpng-riscv64-stack#464)

@@ -1,0 +1,215 @@
+# Linux for a Xen dom0 on boards with the SpacemiT K3: the vendor's 6.18.3 tree
+# (tag k3-br-v1.0.10) plus the RISC-V Xen support and our fixes. The tree is
+# branch k3/dom0-1224g of gounthar/linux-xen-riscv, which has every patch as a
+# commit.
+#
+# kernel-xcpng-riscv64 has no drivers for this board. The config is the one that
+# the lab's K3 dom0 runs, with its drivers built in, plus the options that a
+# server expects (Source2, the same file as in kernel-xcpng-riscv64).
+
+%global rev 0a7ef90d3356
+%global krel 0.k3.20261224.git%{rev}
+%global pkgrel 5
+# The package's release, with the +bN of a rebuild, so that any two builds have
+# their own files and can be installed together
+%global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
+%global uname %{version}-%{klocal}
+%global debug_package %{nil}
+
+# Point /boot/vmlinuz-xcpng to the newest kernel that has an initrd, or to the
+# newest one if none has any. For the scriptlets that can't just take their own.
+%global pick_link k= i= \
+for f in $(ls /boot | grep '^vmlinuz-[0-9.]*-0\\.k3\\.' | sort -V); do \
+  k=$f \
+  [ ! -s "/boot/initrd-${f#vmlinuz-}.img" ] || i=$f \
+done \
+k=${i:-$k} \
+if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
+
+Name:    kernel-xcpng-riscv64-k3
+Version: 6.18.3
+Release: %{krel}.%{pkgrel}%{?dist}
+Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental)
+License: GPL-2.0-only
+URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1224g
+Source0: linux-xen-riscv64-k3-%{rev}.tar.gz
+Source1: kernel-xcpng-riscv64-k3.config
+Source2: kernel-xcpng-riscv64-server.config
+ExclusiveArch: riscv64
+
+BuildRequires: gcc
+BuildRequires: make
+BuildRequires: bc
+BuildRequires: bison
+BuildRequires: flex
+BuildRequires: perl-interpreter
+BuildRequires: python3
+BuildRequires: openssl-devel
+BuildRequires: elfutils-libelf-devel
+BuildRequires: kmod
+BuildRequires: gzip
+# the modules are compressed with it
+BuildRequires: zstd
+BuildRequires: diffutils
+BuildRequires: findutils
+
+Requires: %{name}-core = %{version}-%{release}
+# xcp-ng-deps requires the generic kernel by name. On a K3 this is the kernel.
+# No version here, and no kernel-uname-r in this package (-core has it): dnf
+# compares such versions, and would take this package, which has the highest, on
+# every new host when a repository has both.
+Provides: kernel-xcpng-riscv64
+# Up to release 9 the generic kernel has no -core and owns /boot/vmlinuz-xcpng.
+# Not in our -core: there it would match the line above and refuse this package
+Conflicts: kernel-xcpng-riscv64 < 6.18.0-0.riscv64.20261011.gite42e2d799.10
+
+%description
+Linux 6.18 from SpacemiT's tree with the RISC-V Xen dom0 support, for boards
+with the K3, such as the Banana Pi BPI-SM10. Xen loads it as the dom0 kernel.
+Experimental: for the XCP-ng on RISC-V work, not for production.
+
+This package has no files: it pulls in the current kernel.
+
+# The kernel itself is in a package of its own, as in kernel-xcpng-riscv64
+%package core
+Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental), the files
+Requires(post): kmod
+Provides: kernel-uname-r = %{uname}
+# dnf then installs a new release next to the old ones and keeps the last three
+Provides: installonlypkg(kernel)
+# Both move the link /boot/vmlinuz-xcpng to their own kernel
+Conflicts: kernel-xcpng-riscv64-core
+
+%description core
+The kernel and the modules of %{name}. Several releases can be installed
+together, so that a host can go back to the one before.
+
+%prep
+%setup -q -n linux-xen-riscv64-k3-%{rev}
+
+%build
+cp %{SOURCE1} .config
+# The options that a server needs, but only those that are off: the lab host
+# starts with an initrd that has no modules, so what is built in stays built in
+grep '^CONFIG_' %{SOURCE2} | while IFS= read -r o; do
+  grep -q "^${o%%%%=*}=" .config || printf '%%s\n' "$o"
+done > server.config
+scripts/kconfig/merge_config.sh -m -O . .config server.config
+scripts/config --file .config -d RISCV_PMU_LEGACY \
+  --set-str LOCALVERSION "-%{klocal}" -d LOCALVERSION_AUTO \
+  -e DEBUG_INFO_NONE
+%{__make} olddefconfig
+# olddefconfig drops an option whose dependencies are not met, silently. Leave
+# out what depends on the compiler, what we change above, and the vector crypto
+# code (second list): the assembler of EL10, binutils 2.41, can't build it.
+missing=$(grep -h '^CONFIG_' %{SOURCE1} server.config | \
+  grep -vE '^CONFIG_(LOCALVERSION|RISCV_PMU_LEGACY|DEBUG_INFO|CC_|GCC_|CLANG_|AS_|LD_|LLD_|RUSTC_|PAHOLE_)' | \
+  grep -vE '^CONFIG_(TOOLCHAIN_HAS_VECTOR_CRYPTO|CRYPTO_(AES|GHASH|SM3|SM4)_RISCV64|CRYPTO_LIB_(CHACHA|SHA256|SHA512)_ARCH|CRYPTO_LIB_SM3|CRYPTO_SM4)=' | \
+  grep -vxFf .config || :)
+test -z "$missing" || { echo "options not applied: $missing" >&2; exit 1; }
+if grep -q '^CONFIG_RISCV_PMU_LEGACY=' .config; then echo "RISCV_PMU_LEGACY is still on" >&2; exit 1; fi
+test "$(%{__make} -s kernelrelease)" = "%{uname}"
+%{make_build} Image.gz modules dtbs
+
+%install
+install -d -m 755 %{buildroot}/boot
+install -m 644 arch/riscv/boot/Image.gz %{buildroot}/boot/vmlinuz-%{uname}
+install -m 644 System.map %{buildroot}/boot/System.map-%{uname}
+install -m 644 .config %{buildroot}/boot/config-%{uname}
+touch %{buildroot}/boot/initrd-%{uname}.img
+%{__make} INSTALL_MOD_PATH=%{buildroot} INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
+# The boards' device trees, for the dtb= line of xen-efi.cfg
+install -d -m 755 %{buildroot}/lib/modules/%{uname}/dtb/spacemit
+install -m 644 arch/riscv/boot/dts/spacemit/k3_*.dtb %{buildroot}/lib/modules/%{uname}/dtb/spacemit/
+rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/source
+
+%post core
+/sbin/depmod -a %{uname}
+# "rpm -U" removes the old kernel's initrd before %%posttrans can see it. The
+# empty file says that this host starts with one. It is in /boot because the
+# initrd goes there too: a mark in /var could be lost with /boot in order.
+for i in /boot/initrd-*.img; do
+  [ ! -e "$i" ] || : > /boot/initrd-%{uname}.img.new
+  break
+done
+
+# /boot/vmlinuz-xcpng is the stable name that the boot setup reads
+# (xen-efi-update, the boot script of the dom0 disk). No package can own it,
+# since several releases are installed together. The last one installed gets it.
+#
+# A host that starts with an initrd needs one for this kernel. The installer
+# and the K3 image make their own, so do nothing where there is none yet.
+# Without its initrd, the new kernel doesn't take the link from a good one.
+%posttrans core
+n=/boot/initrd-%{uname}.img
+initrd=
+for i in "$n.new" /boot/initrd-*.img; do [ ! -e "$i" ] || initrd=1; done
+if [ -n "$initrd" ]; then
+  if command -v dracut >/dev/null && dracut -f "$n.new" %{uname} && [ -s "$n.new" ]; then
+    mv -f "$n.new" "$n"
+  else
+    rm -f "$n.new"
+    echo "%{name}: no new initrd. Run: dracut -f $n %{uname} && ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng, then xen-efi-update if the host has it" >&2
+    l=$(readlink /boot/vmlinuz-xcpng) || l=
+    if [ ! -e /boot/vmlinuz-xcpng ] || [ ! -s "/boot/initrd-${l#vmlinuz-}.img" ]; then
+      %{pick_link}
+    fi
+    exit 0
+  fi
+fi
+ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
+
+# When the kernel behind the link goes away, use the newest one left, or the
+# newest one with an initrd if there are any
+%postun core
+# depmod's files belong to no package. A reinstall still has the kernel here.
+[ -e /boot/vmlinuz-%{uname} ] || {
+  rm -f /lib/modules/%{uname}/modules.*
+  rmdir /lib/modules/%{uname} 2>/dev/null || :
+}
+[ -e /boot/vmlinuz-xcpng ] || {
+  %{pick_link}
+}
+
+%files
+
+%files core
+/boot/vmlinuz-%{uname}
+/boot/System.map-%{uname}
+/boot/config-%{uname}
+%ghost %attr(0600,root,root) /boot/initrd-%{uname}.img
+/lib/modules/%{uname}
+
+%changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.5
+- Really don't take the place of the generic kernel on new hosts: only the -core
+  package provides kernel-uname-r
+- Check that the build keeps every option of the board's config
+
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.4
+- Don't take the place of the generic kernel on new hosts: provide its name
+  without a version
+- Conflict with releases 9 and older of the generic kernel too
+- Video decoder: report the right line length for an odd width
+  (gounthar/xcpng-riscv64-stack#461)
+- Video decoder: VP8 and VP9 work with ffmpeg
+  (gounthar/xcpng-riscv64-stack#471)
+- Video decoder: don't return the hidden frames of VP8
+  (gounthar/xcpng-riscv64-stack#479)
+- Video decoder and encoder: check the number of ROI regions, lock the ROI and
+  QP lists, don't let the filled length of a buffer wrap
+- Video decoder and encoder: check the buffer index in qbuf, always take the
+  lock again after a wait
+- Video decoder and encoder: don't follow a pointer from a program, empty the
+  buffer list if streamon fails, lock all private ioctls, free the right
+  pointer after a stream error
+
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.3
+- Take the later fixes of these scripts too: the mark is in /boot next to the
+  initrd, and a kernel with an initrd is always preferred
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.2
+- Take the install scripts of kernel-xcpng-riscv64 release 11
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.1
+- First package (gounthar/xcpng-riscv64-stack#460)

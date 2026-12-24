@@ -82,3 +82,6 @@
 [submodule "meta-xcpng/recipes-xcpng/guest-templates-json"]
 	path = meta-xcpng/recipes-xcpng/guest-templates-json
 	url = https://github.com/gounthar/guest-templates-json.git
+[submodule "meta-xcpng/recipes-xcpng/xcp-ng-deps"]
+	path = meta-xcpng/recipes-xcpng/xcp-ng-deps
+	url = https://github.com/gounthar/xcp-ng-deps.git

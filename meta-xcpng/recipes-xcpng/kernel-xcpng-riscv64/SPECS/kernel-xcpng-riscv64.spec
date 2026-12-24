@@ -25,13 +25,14 @@
 
 Name:    kernel-xcpng-riscv64
 Version: 6.18.0
-Release: %{krel}.7%{?dist}
+Release: %{krel}.9%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
 URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
 Source0: linux-xen-riscv64-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64.config
 Source2: kernel-xcpng-riscv64-server.config
+Source3: kernel-xcpng-riscv64-v100.config
 # gounthar/linux-xen-riscv 61821958063d (fix/riscv-k3-sip-rmw)
 Patch0:  0001-riscv-xen-clear-sip-bits-with-a-plain-write.patch
 # xcpng-riscv64-stack patches/linux-xen-riscv/fix/riscv-xen-{privcmd-sum,dt-detect}
@@ -39,6 +40,16 @@ Patch1:  0002-riscv-xen-let-Xen-access-user-memory-during-privcmd.patch
 Patch2:  0003-riscv-detect-Xen-from-the-device-tree.patch
 # gounthar/linux-xen-riscv 10ab123b2052 (k3/dom0-kernel)
 Patch3:  0004-riscv-xen-set-sstatus.SUM-around-HYPERVISOR_dm_op.patch
+# gounthar/linux-xen-riscv fix/riscv-xen-p2m-gfp (8a72f4fc65fd): a dom0 whose
+# PCIe devices do DMA, such as the SpacemiT V100
+Patch4:  0005-riscv-xen-track-foreign-grant-mappings-in-the-p2m.patch
+Patch5:  0006-riscv-xen-use-swiotlb-xen-for-DMA-in-a-direct-mapped.patch
+Patch6:  0007-riscv-xen-keep-frame-numbers-unsigned-long-in-xen_ar.patch
+Patch7:  0008-xen-grant-table-let-callers-pick-the-gfp-of-the-fore.patch
+# The guest's date (gounthar/xcpng-riscv64-stack#424), and IPIs lost during an
+# event upcall (#397)
+Patch8:  0009-riscv-xen-implement-the-wallclock.patch
+Patch9:  0010-riscv-xen-don-t-lose-an-IPI-that-arrives-during-an-u.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -70,18 +81,27 @@ not for production.
 %patch -P 1 -p1
 %patch -P 2 -p1
 %patch -P 3 -p1
+%patch -P 4 -p1
+%patch -P 5 -p1
+%patch -P 6 -p1
+%patch -P 7 -p1
+%patch -P 8 -p1
+%patch -P 9 -p1
 
 %build
 cp %{SOURCE1} .config
-scripts/kconfig/merge_config.sh -m -O . .config %{SOURCE2}
-scripts/config --file .config \
+scripts/kconfig/merge_config.sh -m -O . .config %{SOURCE2} %{SOURCE3}
+# The legacy PMU driver reads the cycle counter, which Xen keeps closed: perf
+# would panic the kernel (gounthar/xcpng-riscv64-stack#377)
+scripts/config --file .config -d RISCV_PMU_LEGACY \
   --set-str LOCALVERSION "-%{krel}.riscv64" -d LOCALVERSION_AUTO \
   -d DEBUG_INFO_DWARF5 -d DEBUG_INFO_DWARF4 -d DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT \
   -e DEBUG_INFO_NONE \
   -e INPUT_MISC -e INPUT_XEN_KBDDEV_FRONTEND
 %{__make} olddefconfig
 # olddefconfig drops an option whose dependencies are not met, silently
-missing=$(grep "^CONFIG_" %{SOURCE2} | grep -vxFf .config || :)
+missing=$(grep -h "^CONFIG_" %{SOURCE2} %{SOURCE3} | grep -vxFf .config || :)
+if grep -q '^CONFIG_RISCV_PMU_LEGACY=' .config; then echo "RISCV_PMU_LEGACY is still on" >&2; exit 1; fi
 test -z "$missing" || { echo "options not applied: $missing" >&2; exit 1; }
 test "$(%{__make} -s kernelrelease)" = "%{uname}"
 %{make_build} Image.gz modules
@@ -100,6 +120,23 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 %post
 /sbin/depmod -a %{uname}
 
+# A host that starts with an initrd needs one for this kernel, or a new one
+# when the kernel keeps its version. The installer and the K3 image make
+# their own, so do nothing where there is none yet. In %%posttrans, because
+# the old package is gone by then. On failure the old initrd stays.
+%posttrans
+for i in /boot/initrd-*.img; do
+  [ -e "$i" ] || break
+  n=/boot/initrd-%{uname}.img
+  if command -v dracut >/dev/null && dracut -f "$n.new" %{uname}; then
+    mv -f "$n.new" "$n"
+  else
+    rm -f "$n.new"
+    echo "%{name}: no new initrd: run dracut -f $n %{uname} before the next start" >&2
+  fi
+  break
+done
+
 %files
 /boot/vmlinuz-%{uname}
 /boot/System.map-%{uname}
@@ -108,6 +145,30 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 /lib/modules/%{uname}
 
 %changelog
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-%{krel}.9
+- Build the DesignWare PCIe platform driver: without it a V100 finds none
+  of its PCIe devices, the root disk included
+- Load xz-compressed firmware, as linux-firmware ships it: the E810 driver
+  did not find its DDP package
+  (gounthar/xcpng-riscv64-stack#437)
+- Make the initrd again on hosts that start with one
+  (gounthar/xcpng-riscv64-stack#187)
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.8
+- Make the package usable as the dom0 kernel of a SpacemiT V100: DMA
+  through swiotlb-xen, so a PCIe device can reach granted guest pages;
+  NVMe built in (the root disk, with no initramfs); the Intel E810
+  driver as a module, which takes its DDP package from linux-firmware
+- Allocate the p2m nodes of a foreign mapping with the caller's gfp, so
+  blkback no longer fails guest writes when dom0 is short of memory
+- Read the date from Xen, and send dom0's to it. This needs a Xen that
+  answers these calls; with an older one nothing changes
+  (gounthar/xcpng-riscv64-stack#424)
+- Don't lose an IPI that arrives while a guest handles a Xen event
+  (gounthar/xcpng-riscv64-stack#397)
+- Turn off the legacy PMU driver: perf stat -e cycles made the kernel panic
+  (gounthar/xcpng-riscv64-stack#377)
+
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.7
 - Let Xen access user memory during privcmd hypercalls. Without this,
   xenstored, xl and the whole toolstack fail on a dom0 that boots this

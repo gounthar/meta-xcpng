@@ -9,12 +9,22 @@
 
 %global rev 0a38ef582099
 %global krel 0.k3.20261223.git%{rev}
-%global pkgrel 2
+%global pkgrel 3
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
 %global uname %{version}-%{klocal}
 %global debug_package %{nil}
+
+# Point /boot/vmlinuz-xcpng to the newest kernel that has an initrd, or to the
+# newest one if none has any. For the scriptlets that can't just take their own.
+%global pick_link k= i= \
+for f in $(ls /boot | grep '^vmlinuz-[0-9.]*-0\\.k3\\.' | sort -V); do \
+  k=$f \
+  [ ! -s "/boot/initrd-${f#vmlinuz-}.img" ] || i=$f \
+done \
+k=${i:-$k} \
+if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
 
 Name:    kernel-xcpng-riscv64-k3
 Version: 6.18.3
@@ -106,10 +116,11 @@ rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/
 
 %post core
 /sbin/depmod -a %{uname}
-# "rpm -U" removes the old kernel's initrd before %%posttrans can see it
+# "rpm -U" removes the old kernel's initrd before %%posttrans can see it. The
+# empty file says that this host starts with one. It is in /boot because the
+# initrd goes there too: a mark in /var could be lost with /boot in order.
 for i in /boot/initrd-*.img; do
-  [ -e "$i" ] || break
-  mkdir -p /var/lib/rpm-state && : > /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd
+  [ ! -e "$i" ] || : > /boot/initrd-%{uname}.img.new
   break
 done
 
@@ -121,15 +132,20 @@ done
 # and the K3 image make their own, so do nothing where there is none yet.
 # Without its initrd, the new kernel doesn't take the link from a good one.
 %posttrans core
-if [ -e /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd ]; then
-  rm -f /var/lib/rpm-state/kernel-xcpng-%{uname}.initrd
-  n=/boot/initrd-%{uname}.img
-  if command -v dracut >/dev/null && dracut -f "$n.new" %{uname}; then
+n=/boot/initrd-%{uname}.img
+initrd=
+for i in "$n.new" /boot/initrd-*.img; do [ ! -e "$i" ] || initrd=1; done
+if [ -n "$initrd" ]; then
+  if command -v dracut >/dev/null && dracut -f "$n.new" %{uname} && [ -s "$n.new" ]; then
     mv -f "$n.new" "$n"
   else
     rm -f "$n.new"
     echo "%{name}: no new initrd. Run: dracut -f $n %{uname} && ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng, then xen-efi-update if the host has it" >&2
-    [ ! -e /boot/vmlinuz-xcpng ] || exit 0
+    l=$(readlink /boot/vmlinuz-xcpng) || l=
+    if [ ! -e /boot/vmlinuz-xcpng ] || [ ! -s "/boot/initrd-${l#vmlinuz-}.img" ]; then
+      %{pick_link}
+    fi
+    exit 0
   fi
 fi
 ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
@@ -143,13 +159,7 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
   rmdir /lib/modules/%{uname} 2>/dev/null || :
 }
 [ -e /boot/vmlinuz-xcpng ] || {
-  k= i=
-  for f in $(ls /boot | grep '^vmlinuz-[0-9.]*-0\.k3\.' | sort -V); do
-    k=$f
-    [ ! -e "/boot/initrd-${f#vmlinuz-}.img" ] || i=$f
-  done
-  k=${i:-$k}
-  if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
+  %{pick_link}
 }
 
 %files
@@ -162,6 +172,10 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.3
+- Take the later fixes of these scripts too: the mark is in /boot next to the
+  initrd, and a kernel with an initrd is always preferred
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.2
 - Take the install scripts of kernel-xcpng-riscv64 release 11
 

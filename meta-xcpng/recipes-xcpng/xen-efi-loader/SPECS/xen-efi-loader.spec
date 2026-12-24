@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        2%{?dist}
+Release:        4%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -16,7 +16,7 @@ ExclusiveArch:  riscv64
 BuildRequires:  gcc
 BuildRequires:  binutils
 BuildRequires:  make
-Requires:       bash coreutils diffutils gawk
+Requires:       bash coreutils diffutils dosfstools gawk util-linux
 Provides:       bundled(libfdt) = %{dtc}
 
 %description
@@ -60,6 +60,16 @@ done
 %{_sbindir}/xen-efi-update
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-4
+- Keep the board's Ethernet addresses when the device tree comes from a file (gounthar/xcpng-riscv64-stack#463)
+- Replace a mixed *.old at the next run, and never delete it
+
+* Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-3
+- Keep the Xen, kernel and initrd that the host last started: press p in the
+  loader to start them
+- xen-efi-update survives a power cut at any point, and repairs the partition
+  at its next run
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-2
 - xen-efi-update --list and --kernel: go back to an older installed kernel
   (gounthar/xcpng-riscv64-stack#448)

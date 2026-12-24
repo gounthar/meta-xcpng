@@ -1,15 +1,15 @@
 # Linux for a Xen dom0 on boards with the SpacemiT K3: the vendor's 6.18.3 tree
 # (tag k3-br-v1.0.10) plus the RISC-V Xen support and our fixes. The tree is
-# branch k3/dom0-1223c of gounthar/linux-xen-riscv, which has every patch as a
+# branch k3/dom0-1224 of gounthar/linux-xen-riscv, which has every patch as a
 # commit.
 #
 # kernel-xcpng-riscv64 has no drivers for this board. The config is the one that
 # the lab's K3 dom0 runs, with its drivers built in, plus the options that a
 # server expects (Source2, the same file as in kernel-xcpng-riscv64).
 
-%global rev 0a38ef582099
-%global krel 0.k3.20261223.git%{rev}
-%global pkgrel 3
+%global rev 4f60b0ce64fc
+%global krel 0.k3.20261224.git%{rev}
+%global pkgrel 4
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -31,7 +31,7 @@ Version: 6.18.3
 Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental)
 License: GPL-2.0-only
-URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1223c
+URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1224
 Source0: linux-xen-riscv64-k3-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64-k3.config
 Source2: kernel-xcpng-riscv64-server.config
@@ -55,9 +55,13 @@ BuildRequires: findutils
 
 Requires: %{name}-core = %{version}-%{release}
 Provides: kernel-uname-r = %{uname}
-# xcp-ng-deps requires the generic kernel by name. On a K3 this is the kernel:
-# a repository for the board has this package and not the other one.
-Provides: kernel-xcpng-riscv64 = %{version}-%{release}
+# xcp-ng-deps requires the generic kernel by name. On a K3 this is the kernel.
+# No version here: with one, dnf picks the highest, which is this package, on
+# every new host when a repository has both.
+Provides: kernel-xcpng-riscv64
+# Up to release 9 the generic kernel has no -core and owns /boot/vmlinuz-xcpng.
+# Not in our -core: there it would match the line above and refuse this package
+Conflicts: kernel-xcpng-riscv64 < 6.18.0-0.riscv64.20261011.gite42e2d799.10
 
 %description
 Linux 6.18 from SpacemiT's tree with the RISC-V Xen dom0 support, for boards
@@ -172,6 +176,13 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git4f60b0ce64fc.4
+- Don't take the place of the generic kernel on new hosts: provide its name
+  without a version
+- Conflict with releases 9 and older of the generic kernel too
+- Video decoder: report the right line length for an odd width
+  (gounthar/xcpng-riscv64-stack#461)
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261223.git0a38ef582099.3
 - Take the later fixes of these scripts too: the mark is in /boot next to the
   initrd, and a kernel with an initrd is always preferred

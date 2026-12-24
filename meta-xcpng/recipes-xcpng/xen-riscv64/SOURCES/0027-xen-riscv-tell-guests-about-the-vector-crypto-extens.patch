@@ -1,6 +1,6 @@
-From bff1a9557fa49a22bec69066729b3cf8f40190fc Mon Sep 17 00:00:00 2001
+From e44277deeba4df2070230ec62d90ab3b7258af04 Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
-Date: Thu, 24 Dec 2026 16:49:45 +0100
+Date: Thu, 24 Dec 2026 20:21:48 +0100
 Subject: [PATCH] xen/riscv: tell guests about the vector crypto extensions
 
 Xen lists only the extensions that it knows in a guest's "riscv,isa". It
@@ -12,18 +12,23 @@ They have no state or CSR of their own, and no enable bit for a guest:
 where Xen saves the vector state and lets guests use V, they work
 already. Zvbb and Zvbc belong to the same specification.
 
-Leave out the names for groups, such as Zvkn. An OS gets them from their
-parts.
+Without V in the guest ISA, guests run with VS off and these
+instructions trap, so leave the extensions out too. This covers a host
+without D, one with a vlenb that Xen can't use, and one that has them
+with Zve64x but no V.
+
+A name for a group, such as Zvkn, is not listed, and a host that names
+only the group is not handled. The guest then uses the generic code.
 
 Assisted-by: Claude
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- xen/arch/riscv/cpufeature.c             | 10 ++++++++++
+ xen/arch/riscv/cpufeature.c             | 16 ++++++++++++++++
  xen/arch/riscv/include/asm/cpufeature.h | 10 ++++++++++
- 2 files changed, 20 insertions(+)
+ 2 files changed, 26 insertions(+)
 
 diff --git a/xen/arch/riscv/cpufeature.c b/xen/arch/riscv/cpufeature.c
-index 37340d6a08..0e95c749d0 100644
+index 37340d6a08..a013c883da 100644
 --- a/xen/arch/riscv/cpufeature.c
 +++ b/xen/arch/riscv/cpufeature.c
 @@ -206,6 +206,16 @@ static const struct riscv_isa_ext_entry __initconstrel riscv_isa_ext[] = {
@@ -43,6 +48,19 @@ index 37340d6a08..0e95c749d0 100644
      RISCV_ISA_EXT_ENTRY(shtvala,        NONE),
      RISCV_ISA_EXT_ENTRY(smaia,          NONE),
      RISCV_ISA_EXT_ENTRY(smstateen,      NONE),
+@@ -700,6 +710,12 @@ static void __init compute_guest_isa(void)
+          (!test_bit(RISCV_ISA_EXT_d, guest_isa) || !vector_probe()) )
+         __clear_bit(RISCV_ISA_EXT_v, guest_isa);
+ 
++    /* Without V, a guest's VS stays off and these instructions trap. */
++    if ( !test_bit(RISCV_ISA_EXT_v, guest_isa) )
++        for ( unsigned int id = RISCV_ISA_EXT_zvbb;
++              id <= RISCV_ISA_EXT_zvkt; id++ )
++            __clear_bit(id, guest_isa);
++
+     /*
+      * All domains are given the same guest ISA, so the "riscv,isa" string
+      * is built only once here and then shared by all of them.
 diff --git a/xen/arch/riscv/include/asm/cpufeature.h b/xen/arch/riscv/include/asm/cpufeature.h
 index 603e211e62..32a5d913bf 100644
 --- a/xen/arch/riscv/include/asm/cpufeature.h

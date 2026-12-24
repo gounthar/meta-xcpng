@@ -1,0 +1,37 @@
+From 01f6bb7f6bdcd5e3051e365e356784b0aaf94b85 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 01:38:57 +0100
+Subject: [PATCH 6/9] xen/riscv: ignore the attribute bits in pte_to_paddr()
+
+The physical page number is in bits 53:10 of a PTE. pte_to_paddr() only
+shifts, so bits 61:54 end up in the address. Svpbmt uses bits 62:61 for
+the memory type, and bit 61 is set for a non-cacheable mapping:
+mfn_from_pte() and vmap_to_mfn() then return a wrong MFN. IO mappings are
+right, because bit 62 is shifted out.
+
+Tested in QEMU: vmap_to_mfn() on three pages mapped with
+PAGE_HYPERVISOR_WC gives three wrong MFNs without this change and three
+right ones with it.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ xen/arch/riscv/include/asm/mm.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/xen/arch/riscv/include/asm/mm.h b/xen/arch/riscv/include/asm/mm.h
+index c5212b4238..6c6ab15e0c 100644
+--- a/xen/arch/riscv/include/asm/mm.h
++++ b/xen/arch/riscv/include/asm/mm.h
+@@ -31,7 +31,7 @@ static inline pte_t paddr_to_pte(paddr_t paddr,
+ 
+ static inline paddr_t pte_to_paddr(pte_t pte)
+ {
+-    return pfn_to_paddr(pte.pte >> PTE_PPN_SHIFT);
++    return pfn_to_paddr(MASK_EXTR(pte.pte, PTE_PPN_MASK));
+ }
+ 
+ #define gfn_to_gaddr(gfn)   pfn_to_paddr(gfn_x(gfn))
+-- 
+2.47.3
+

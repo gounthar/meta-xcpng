@@ -9,7 +9,7 @@
 
 %global rev 0a7ef90d3356
 %global krel 0.k3.20261224.git%{rev}
-%global pkgrel 4
+%global pkgrel 5
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -54,9 +54,9 @@ BuildRequires: diffutils
 BuildRequires: findutils
 
 Requires: %{name}-core = %{version}-%{release}
-Provides: kernel-uname-r = %{uname}
 # xcp-ng-deps requires the generic kernel by name. On a K3 this is the kernel.
-# No version here: with one, dnf picks the highest, which is this package, on
+# No version here, and no kernel-uname-r in this package (-core has it): dnf
+# compares such versions, and would take this package, which has the highest, on
 # every new host when a repository has both.
 Provides: kernel-xcpng-riscv64
 # Up to release 9 the generic kernel has no -core and owns /boot/vmlinuz-xcpng.
@@ -99,8 +99,11 @@ scripts/config --file .config -d RISCV_PMU_LEGACY \
   --set-str LOCALVERSION "-%{klocal}" -d LOCALVERSION_AUTO \
   -e DEBUG_INFO_NONE
 %{__make} olddefconfig
-# olddefconfig drops an option whose dependencies are not met, silently
-missing=$(grep -vxFf .config server.config || :)
+# olddefconfig drops an option whose dependencies are not met, silently. Leave
+# out what depends on the compiler and what we change above.
+missing=$(grep -h '^CONFIG_' %{SOURCE1} server.config | \
+  grep -vE '^CONFIG_(LOCALVERSION|RISCV_PMU_LEGACY|DEBUG_INFO|CC_|GCC_|CLANG_|AS_|LD_|LLD_|RUSTC_|PAHOLE_)' | \
+  grep -vxFf .config || :)
 test -z "$missing" || { echo "options not applied: $missing" >&2; exit 1; }
 if grep -q '^CONFIG_RISCV_PMU_LEGACY=' .config; then echo "RISCV_PMU_LEGACY is still on" >&2; exit 1; fi
 test "$(%{__make} -s kernelrelease)" = "%{uname}"
@@ -176,6 +179,11 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.5
+- Really don't take the place of the generic kernel on new hosts: only the -core
+  package provides kernel-uname-r
+- Check that the build keeps every option of the board's config
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261224.git0a7ef90d3356.4
 - Don't take the place of the generic kernel on new hosts: provide its name
   without a version

@@ -66,6 +66,8 @@ Patch20: 0020-tools-pygrub-read-the-default-boot-loader-entry-with.patch
 # libfsimage: a disk cut off inside a file, and very large plain extents
 Patch21: 0021-tools-libfsimage-report-a-short-read-of-a-btrfs-exte.patch
 Patch22: 0022-tools-libfsimage-read-only-the-needed-part-of-plain-.patch
+# libfsimage: the btrfs plugin did not load with our LDFLAGS
+Patch23: 0023-tools-libfsimage-load-the-btrfs-plugin-when-LDFLAGS-.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -176,6 +178,7 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 20 -p1
 %patch -P 21 -p1
 %patch -P 22 -p1
+%patch -P 23 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -231,6 +234,12 @@ ln -s xen-%{version}-%{release} %{buildroot}/boot/xen
 # against (dune: Library "xenstore.unix" not found). oxenstored is a
 # native executable and has them linked in.
 rm -rf %{buildroot}%{_libdir}/ocaml/xenstore %{buildroot}%{_libdir}/ocaml/xenbus
+# libfsimage skips a plugin that does not load, without a message: load each
+# one here, as it does (1 is RTLD_LAZY)
+for f in %{buildroot}%{_libdir}/xenfsimage/*/fsimage.so; do
+    LD_LIBRARY_PATH=%{buildroot}%{_libdir} python3 -c \
+        'import ctypes, sys; ctypes.CDLL(sys.argv[1], mode=1).fsi_init_plugin' "$f"
+done
 # Split the installed tree by pattern; everything not claimed goes to -tools
 cd %{buildroot}
 find . \( -type f -o -type l \) | sed 's|^\.||' | sort > %{_builddir}/all.files

@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.10.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.11.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -68,6 +68,10 @@ Patch21: 0021-tools-libfsimage-report-a-short-read-of-a-btrfs-exte.patch
 Patch22: 0022-tools-libfsimage-read-only-the-needed-part-of-plain-.patch
 # libfsimage: the btrfs plugin did not load with our LDFLAGS
 Patch23: 0023-tools-libfsimage-load-the-btrfs-plugin-when-LDFLAGS-.patch
+# ... and ended pygrub at some damaged disks
+Patch24: 0024-tools-libfsimage-give-btrfs-the-functions-it-needs-f.patch
+# pygrub: ended when it could not read the first partition
+Patch25: 0025-tools-pygrub-go-on-when-the-first-partition-can-t-be.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -94,7 +98,7 @@ BuildRequires: ocaml
 BuildRequires: ocaml-findlib
 BuildRequires: ocaml-compiler-libs
 BuildRequires: systemd-devel
-# libfsimage btrfs support (queue patch) scans devices with libblkid
+# libfsimage btrfs support (queue patch) includes the headers of libblkid
 BuildRequires: libblkid-devel
 # libfsimage reads ext2/3/4 through libext2fs (the ext2fs-lib plugin), as
 # xen.spec does on x86. Without it Xen falls back to its own ext2 reader,
@@ -179,6 +183,8 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 21 -p1
 %patch -P 22 -p1
 %patch -P 23 -p1
+%patch -P 24 -p1
+%patch -P 25 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -285,6 +291,11 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.11.git8c1ccca63a
+- pygrub goes on with the next partition when it can't read the first one, and
+  when a btrfs file system is damaged or needs two disks
+  (gounthar/xcpng-riscv64-stack#483)
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.10.git8c1ccca63a
 - Remove a stopped guest without starting again from the first page each time
 - pygrub reads btrfs file systems with LZO and zstd compression, and checks

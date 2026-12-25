@@ -7,9 +7,9 @@
 # the lab's K3 dom0 runs, with its drivers built in, plus the options that a
 # server expects (Source2, the same file as in kernel-xcpng-riscv64).
 
-%global rev 10b5446dfa1c
+%global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 6
+%global pkgrel 7
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -186,6 +186,12 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.7
+- Video decoder and encoder: a missing or damaged firmware file gives an error
+  when streaming starts, where it waited forever. Also correct how buffers that
+  the driver refuses are given back, the watchdog after a format change, and the
+  lifetime of a firmware that is being loaded
+
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.git10b5446dfa1c.6
 - Video decoder and encoder: correct how sessions are added to and removed from
   two of the driver's lists, how its watchdog stops, and what a new STREAMON

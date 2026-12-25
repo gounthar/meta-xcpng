@@ -9,7 +9,7 @@
 
 %global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 7
+%global pkgrel 8
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -125,7 +125,7 @@ touch %{buildroot}/boot/initrd-%{uname}.img
 %{__make} INSTALL_MOD_PATH=%{buildroot} INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
 # The boards' device trees, for the dtb= line of xen-efi.cfg
 install -d -m 755 %{buildroot}/lib/modules/%{uname}/dtb/spacemit
-install -m 644 arch/riscv/boot/dts/spacemit/k3_*.dtb %{buildroot}/lib/modules/%{uname}/dtb/spacemit/
+install -m 644 arch/riscv/boot/dts/spacemit/k3[-_]*.dtb %{buildroot}/lib/modules/%{uname}/dtb/spacemit/
 rm -f %{buildroot}/lib/modules/%{uname}/build %{buildroot}/lib/modules/%{uname}/source
 
 %post core
@@ -186,6 +186,11 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.8
+- Ship the device trees of four more K3 boards, whose file names start with
+  "k3-": the DeepComputing DC-ROMA III (FML13V05), the Firefly AIBOX-K3, the
+  K3 Pico-ITX and the K3 AI-Book
+
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.7
 - Video decoder and encoder: a missing or damaged firmware file gives an error
   when streaming starts or at the first picture, where it waited forever. Also

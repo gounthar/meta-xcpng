@@ -20,7 +20,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.11.git%{rev}%{?dist}
+Release: 0.riscv64.20261217.12.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -75,6 +75,9 @@ Patch25: 0025-tools-pygrub-go-on-when-the-first-partition-can-t-be.patch
 Patch26: 0026-tools-pygrub-let-list-entries-fail-when-no-partition.patch
 # guests did not see the vector crypto extensions of the host
 Patch27: 0027-xen-riscv-tell-guests-about-the-vector-crypto-extens.patch
+# Xen stopped a guest when its physical CPU had no free interrupt file left
+Patch28: 0028-xen-riscv-inject-an-access-fault-when-a-device-rejec.patch
+Patch29: 0029-xen-riscv-let-vCPUs-share-the-h-w-guest-interrupt-fi.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -190,6 +193,8 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 %patch -P 25 -p1
 %patch -P 26 -p1
 %patch -P 27 -p1
+%patch -P 28 -p1
+%patch -P 29 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -296,6 +301,12 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.12.git8c1ccca63a
+- Let vCPUs share the interrupt files of a physical CPU. The K3 has 6 per CPU
+  for guests, and Xen stopped the guest that needed a 7th
+- Raise an access fault in the guest when a device rejects an access, instead
+  of stopping the guest
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.11.git8c1ccca63a
 - pygrub goes on with the next partition when it can't open the first one
 - pygrub no longer ends with code 127 at a btrfs file system that has a wrong

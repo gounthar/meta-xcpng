@@ -188,9 +188,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 %changelog
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.7
 - Video decoder and encoder: a missing or damaged firmware file gives an error
-  when streaming starts, where it waited forever. Also correct how buffers that
-  the driver refuses are given back, the watchdog after a format change, and the
-  lifetime of a firmware that is being loaded
+  when streaming starts or at the first picture, where it waited forever. Also
+  correct how buffers that the driver refuses are given back, the watchdog after
+  a format change, and the lifetime of a firmware that is being loaded
 
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.git10b5446dfa1c.6
 - Video decoder and encoder: correct how sessions are added to and removed from

@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 12
+%global pkgrel 13
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -219,6 +219,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.13
+- Build the driver for USB cameras as a module
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.12
 - Fix two kernel panics when the grant table grows while some grants are free
 

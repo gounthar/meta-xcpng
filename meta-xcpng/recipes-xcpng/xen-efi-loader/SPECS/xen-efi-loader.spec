@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -63,6 +63,12 @@ done
 %ghost %attr(644,root,root) %{_sharedstatedir}/%{name}/set.sha256
 
 %changelog
+* Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-6
+- Take the settings of the board from boards/NAME.cfg, NAME from "model" or
+  "compatible" in its device tree
+- domu_static_mem2= and domu_mem2=: a second range of static memory for dom0
+- On a machine that isn't supported, say what is missing
+
 * Thu Dec 24 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-5
 - Don't replace a good *.old with a damaged Xen, kernel or initrd
   (gounthar/xcpng-riscv64-stack#467)

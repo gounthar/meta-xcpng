@@ -1,30 +1,36 @@
 From: Bruno Verachten <gounthar@gmail.com>
-Subject: [PATCH] riscv: refuse suspend, checkpoint and live migration
+Subject: [PATCH] riscv: suspend and migrate only guests that announce it
 
-xapi offered these operations on a riscv VM. They can't work: Xen has no
-save and restore for RISC-V, and emu-manager is only a stub here. A
-suspend ended in "xenopsd internal error: End_of_file".
+A riscv guest can be suspended, saved and migrated since Xen has save
+and restore for RISC-V, but only if its kernel has the suspend support
+of 2026-12. An older kernel ignores the request, and the operation ends
+in a timeout.
 
-Refuse them with VM_NON_SUSPENDABLE and a reason, so they also leave
-allowed_operations and clients stop offering them. migrate_send of a
-halted VM only moves its disks and stays allowed. VDI.pool_migrate of a
-running riscv VM goes through migrate_send, so it is refused as well.
+The kernel announces it in control/feature-suspend. xapi doesn't look at
+that for a guest with PV drivers, or one that isn't HVM: it takes the
+support for granted, which holds on x86. So check it here for a riscv VM
+that runs, and refuse suspend, checkpoint, pool_migrate and migrate_send
+with VM_NON_SUSPENDABLE and a reason. They also leave allowed_operations,
+and clients stop offering them. A halted or suspended VM can move.
 
 VM.domain_type is the type for the next boot and can be changed while
 the VM runs, so look at the running type in the metrics too.
 
+This needs an emu-manager in dom0; xenopsd can't save without it.
+
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
 diff --git a/ocaml/tests/test_vm_check_operation_error.ml b/ocaml/tests/test_vm_check_operation_error.ml
-index 40d37c4..ede9cd5 100644
+index 40d37c4..d83f672 100644
 --- a/ocaml/tests/test_vm_check_operation_error.ml
 +++ b/ocaml/tests/test_vm_check_operation_error.ml
-@@ -61,6 +61,41 @@ let test_vm_set_nvram_running () =
+@@ -61,6 +61,55 @@ let test_vm_set_nvram_running () =
  let compare_errors =
    Alcotest.(check (option (pair string (list string)))) "same error codes"
  
-+(* Xen can't save a riscv domain, but the disks of a halted VM can move *)
-+let test_riscv_not_suspendable () =
++(* A riscv guest has to announce that it can suspend; the disks of a halted VM
++   can always move *)
++let test_riscv_suspendable () =
 +  with_test_vm (fun __context vm_ref ->
 +      let non_suspendable strict op =
 +        match
@@ -54,6 +60,19 @@ index 40d37c4..ede9cd5 100644
 +        ~value:`riscv ;
 +      Db.VM.set_domain_type ~__context ~self:vm_ref ~value:`hvm ;
 +      check true ;
++      let gm = Ref.make () in
++      Db.VM_guest_metrics.create ~__context ~ref:gm
++        ~uuid:(Uuidx.to_string (Uuidx.make ()))
++        ~os_version:[] ~netbios_name:[] ~pV_drivers_version:[]
++        ~pV_drivers_up_to_date:true ~memory:[] ~disks:[] ~networks:[]
++        ~services:[] ~pV_drivers_detected:true
++        ~other:[("feature-suspend", "1")]
++        ~last_updated:Clock.Date.epoch ~other_config:[] ~live:true
++        ~can_use_hotplug_vbd:`unspecified ~can_use_hotplug_vif:`unspecified ;
++      Db.VM.set_guest_metrics ~__context ~self:vm_ref ~value:gm ;
++      check false ;
++      Db.VM.set_guest_metrics ~__context ~self:vm_ref ~value:Ref.null ;
++      check true ;
 +      Db.VM.set_power_state ~__context ~self:vm_ref ~value:`Halted ;
 +      check false
 +  )
@@ -61,16 +80,16 @@ index 40d37c4..ede9cd5 100644
  (* Operations that check the validity of other VM operations should
     always be allowed *)
  let test_operation_checks_allowed () =
-@@ -182,6 +217,7 @@ let test =
+@@ -182,6 +231,7 @@ let test =
      , test_migration_allowed_when_cbt_enabled_vdis_are_not_moved
      )
    ; ("test_sxm_allowed_when_rum", `Quick, test_sxm_allowed_when_rum)
-+  ; ("test_riscv_not_suspendable", `Quick, test_riscv_not_suspendable)
++  ; ("test_riscv_suspendable", `Quick, test_riscv_suspendable)
    ; ("test_vm_set_nvram when VM is running", `Quick, test_vm_set_nvram_running)
    ]
    @ test_allow_concurrently
 diff --git a/ocaml/xapi/xapi_vm_lifecycle.ml b/ocaml/xapi/xapi_vm_lifecycle.ml
-index edb5a06..c4b7f0d 100644
+index edb5a06..d4cd7a1 100644
 --- a/ocaml/xapi/xapi_vm_lifecycle.ml
 +++ b/ocaml/xapi/xapi_vm_lifecycle.ml
 @@ -193,7 +193,7 @@ let has_definitely_booted_pv ~vmmr =
@@ -82,7 +101,7 @@ index edb5a06..c4b7f0d 100644
      ~strict =
    let implicit_support =
      power_state <> `Running
-@@ -202,9 +202,30 @@ let check_op_for_feature ~__context ~vmr:_ ~vmmr ~vmgmr ~power_state ~op ~ref
+@@ -202,9 +202,33 @@ let check_op_for_feature ~__context ~vmr:_ ~vmmr ~vmgmr ~power_state ~op ~ref
      || Xapi_pv_driver_version.(has_pv_drivers (of_guest_metrics vmgmr))
      (* Full PV drivers imply all features *)
    in
@@ -98,16 +117,19 @@ index edb5a06..c4b7f0d 100644
    let some_err e = Some (e, [Ref.string_of ref]) in
    let lack_feature feature = not (has_feature ~vmgmr ~feature) in
    match op with
-+  (* Xen can't save a riscv domain. migrate_send of a halted VM only moves its
-+     disks, so it stays allowed. *)
++  (* A riscv kernel can only suspend since 2026-12, and an older one ignores
++     the request. PV drivers don't imply it here, so ask for the feature that
++     the kernel announces. *)
 +  | `suspend | `checkpoint | `pool_migrate | `migrate_send
-+    when is_riscv && power_state <> `Halted ->
++    when is_riscv
++         && List.mem power_state [`Running; `Paused]
++         && lack_feature "feature-suspend" ->
 +      Some
 +        ( Api_errors.vm_non_suspendable
 +        , [
 +            Ref.string_of ref
-+          ; "suspend, checkpoint and live migration are not supported on \
-+             riscv64 yet"
++          ; "the guest's kernel doesn't support suspend on riscv64, which \
++             checkpoint and live migration need too"
 +          ]
 +        )
    | `suspend | `checkpoint | `pool_migrate | `migrate_send -> (

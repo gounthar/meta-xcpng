@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.45.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.47.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -208,10 +208,13 @@ Patch2027: xapi-XSA-498-sdk-certificate-validation.patch
 Patch2028: xapi-XSA-530-vm-create-ha-appliance-rbac.patch
 # riscv64: boot through pygrub, as pvh does (gounthar/xcpng-riscv64-stack#409).
 Patch2029: xapi-riscv-indirect-boot.patch
-# riscv64: Xen can't save a domain, say so (gounthar/xcpng-riscv64-stack#422).
+# riscv64: refuse suspend and migration only when the guest's kernel can't do
+# it (gounthar/xcpng-riscv64-stack#422, #516).
 Patch2030: xapi-riscv-refuse-suspend.patch
 # riscv64: xapi exits at boot without this (gounthar/xcpng-riscv64-stack#440).
 Patch2031: xapi-riscv-host-display.patch
+# riscv64: a restored guest has to be able to suspend again (stack #516).
+Patch2032: xapi-riscv-restored-can-suspend.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -467,6 +470,9 @@ Obsoletes:      ocaml-xenops-tools < 21.0.0-1
 # NUMA memory claims v2
 Requires:       xen-dom0-libs
 Requires:       xen-tools
+# Saves and restores guests since these. A conflict for dom0: it requires us.
+Requires:       xen-tools >= 4.23.0-0.riscv64.20261226.14
+Conflicts:      xcpng-riscv64-dom0 < 1.0.0-7
 # riscv64: our kernel by name. It doesn't provide "kernel", so that name would
 # pull in the AlmaLinux kernel.
 # Before release 7, privcmd hypercalls fail and the toolstack with them.
@@ -1703,6 +1709,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.47
+- riscv64: allow suspend, checkpoint and migration of guests whose kernel
+  supports it, also after a resume (gounthar/xcpng-riscv64-stack#516)
+- Rebuild against Xen 4.23.0-0.riscv64.20261226.14
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.45
 - xenopsd-xc: require qemu again, for the consoles of guests
   (gounthar/xcpng-riscv64-stack#452)

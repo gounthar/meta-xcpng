@@ -1,0 +1,14 @@
+diff --git a/include/xcp-ng/generic/endian.h b/include/xcp-ng/generic/endian.h
+index 5c71e8f..355ca17 100644
+--- a/include/xcp-ng/generic/endian.h
++++ b/include/xcp-ng/generic/endian.h
+@@ -31,7 +31,8 @@ extern "C" {
+ #define XCP_LITTLE_ENDIAN 1234
+ 
+ #if defined(__i386) || defined(__i386__) || defined(_M_IX86) || \
+-    defined(__x86_64) || defined(__x86_64__) || defined(__amd64) || defined(_M_X64)
++    defined(__x86_64) || defined(__x86_64__) || defined(__amd64) || defined(_M_X64) || \
++    (defined(__riscv) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+   #define XCP_BYTE_ORDER XCP_LITTLE_ENDIAN
+ #else
+   #error "Unable to set XCP_BYTE_ORDER."

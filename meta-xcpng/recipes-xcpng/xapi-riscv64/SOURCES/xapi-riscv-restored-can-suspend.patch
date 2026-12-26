@@ -1,0 +1,43 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] riscv: a restored guest can suspend again
+
+xapi suspends and migrates a riscv guest only if its kernel announces
+control/feature-suspend. Linux writes that once, at boot. A restored
+guest gets a new domain with a new control directory, so it could be
+suspended or migrated only once until its next boot.
+
+feature-poweroff and feature-reboot get lost too. Without them and
+without PV drivers, xapi doesn't list clean_shutdown and clean_reboot in
+allowed_operations. Linux writes all three from one table, so a guest
+that was saved has them: write them for it.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index fb37869..3658b23 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -2033,7 +2033,22 @@ let restore (task : Xenops_task.task_handle) ~xc ~xs ~dm ~timeoffset ~extras
+     restore_common task ~xc ~xs ~dm ~domain_type ~store_port ~console_port
+       ~extras ~vtpm ~numa_placements manager_path domid fd vgpu_fd
+   in
+-  let local_stuff = console_keys console_port console_mfn in
++  let local_stuff =
++    console_keys console_port console_mfn
++    @
++    (* Linux announces these once, when it boots, and the new domain has a new
++       control directory. A kernel that can suspend, as this one did, has all
++       three. *)
++    match domain_type with
++    | `riscv ->
++        [
++          ("control/feature-suspend", "1")
++        ; ("control/feature-poweroff", "1")
++        ; ("control/feature-reboot", "1")
++        ]
++    | _ ->
++        []
++  in
+   (* And finish domain's building *)
+   build_post ~xc ~xs ~target_mib ~static_max_mib domid domain_type store_mfn
+     store_port local_stuff vm_stuff

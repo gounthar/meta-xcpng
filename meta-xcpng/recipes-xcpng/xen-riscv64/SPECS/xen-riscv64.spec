@@ -1,7 +1,7 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch pkg/save-restore: olkur's
+# The tree is gitlab.com/gounthar/xen branch pkg/guest-aia-nodes: olkur's
 # riscv-next-upstreaming at the base of stack/k3-next, that stack (the K3
 # and V100 fixes, XCP-ng's xen.spec queue, Baptiste Le Duc's xenguest and
 # xenctrl work, save and restore of guests), and the pygrub and libfsimage
@@ -9,14 +9,14 @@
 # so that xapi's BuildRequires (xen-devel, xen-dom0-libs-devel,
 # xen-ocaml-devel) resolve.
 
-%global rev b12cd7df69
+%global rev 9efef8a1cf
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261226.14.git%{rev}%{?dist}
+Release: 0.riscv64.20261226.16.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -24,9 +24,6 @@ Source0: xen-riscv64-%{rev}.tar.gz
 Source1: xen-riscv64.config
 # U-Boot legacy image header writer (mkimage is not in the build root)
 Source2: mkuimage.py
-# Parts of two release 12 patches that the branch lacks
-Patch1: 0001-xen-riscv-no-date-before-1970-for-Xens-start.patch
-Patch2: 0002-xen-riscv-keep-the-start-time-with-a-new-offset.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -105,6 +102,9 @@ OCaml bindings to the Xen libraries (xenctrl, xenstore, eventchn, mmap...).
 
 %package tools
 Summary: Xen dom0 tools
+# xenguest asks Xen for the values in a guest's device tree. An older Xen
+# doesn't answer, and then no guest starts
+Requires: xen-hypervisor >= %{version}-%{release}
 Requires: xen-dom0-libs = %{version}-%{release}
 Provides: xen-dom0-tools = %{version}-%{release}
 # xapi-core requires oxenstored; this package ships /usr/sbin/oxenstored
@@ -220,6 +220,13 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.16
+- Guests see their interrupt controller (IMSIC and APLIC), so that they can
+  send interrupts between their vCPUs without a call into Xen. Update Xen and
+  xen-tools together, then restart the host. Until the restart, no VM starts,
+  also not one that is only restarted
+- The two date patches are in the tree now
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.14
 - Move to the tree of branch pkg/save-restore, which has the patches of this
   package, except parts of the two for the date: keep those here. New: guests can be suspended, resumed and migrated. It

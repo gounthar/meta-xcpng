@@ -1,0 +1,60 @@
+From 2abd12dc35a677235b0581963a2848e1db46b787 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Wed, 23 Dec 2026 23:12:58 +0100
+Subject: [PATCH 1/2] riscv/xen: let a guest suspend
+
+control/shutdown=suspend is ignored: do_suspend() in
+drivers/xen/manage.c is only built with HIBERNATE_CALLBACKS, which Xen
+selects on x86 only. Select it for RISC-V too.
+
+HYPERVISOR_suspend() is also a stub that returns 0 without calling Xen.
+With only the option selected, the guest would go on at once and act as
+if it had been restored in a new domain. Make the SCHEDOP_shutdown call,
+as Arm does.
+
+Tested in QEMU 10.0.13 with Xen 4.23-unstable and a 2 vCPU guest: three
+cycles of suspend and resume in place, each with the disk and the network
+working afterwards. A kernel without this change ignores the request.
+
+The toolstack must set a0 to 1 before it resumes the same domain. With a0
+left at 0 the guest takes the path for a new domain and stops at the
+BUG_ON() in evtchn_fifo_resume().
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/Kconfig            | 1 +
+ include/xen/riscv/hypercall.h | 5 ++++-
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+index ed273f70ce73..d5d373ca7441 100644
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -1118,6 +1118,7 @@ config XEN_DOM0
+ config XEN
+ 	bool "Xen guest support on RISCV"
+ 	depends on RISCV && OF
++	select HIBERNATE_CALLBACKS
+ 	select PARAVIRT
+ 	help
+ 	  Enables support for running Linux as a Xen guest on RISC-V.
+diff --git a/include/xen/riscv/hypercall.h b/include/xen/riscv/hypercall.h
+index 5cc71a7a0838..02fc94edfe81 100644
+--- a/include/xen/riscv/hypercall.h
++++ b/include/xen/riscv/hypercall.h
+@@ -42,7 +42,10 @@ int HYPERVISOR_multicall(struct multicall_entry *calls, uint32_t nr);
+ 
+ static inline int HYPERVISOR_suspend(unsigned long start_info_mfn)
+ {
+-	return 0;
++	struct sched_shutdown r = { .reason = SHUTDOWN_suspend };
++
++	/* start_info_mfn is unused on RISC-V, as on Arm */
++	return HYPERVISOR_sched_op(SCHEDOP_shutdown, &r);
+ }
+ 
+ #endif /* _ASM_RISCV_XEN_HYPERCALL_H */
+-- 
+2.47.3
+
+

@@ -1,7 +1,7 @@
 # Linux for a Xen dom0 on boards with the SpacemiT K3: the vendor's 6.18.3 tree
 # (tag k3-br-v1.0.10) plus the RISC-V Xen support and our fixes. The tree is
 # branch k3/dom0-1225a of gounthar/linux-xen-riscv, which has every patch but
-# Patch0 as a commit.
+# the ones below as a commit.
 #
 # kernel-xcpng-riscv64 has no drivers for this board. The config is the one that
 # the lab's K3 dom0 runs, with its drivers built in, plus the options that a
@@ -9,7 +9,7 @@
 
 %global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 8
+%global pkgrel 9
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -38,6 +38,9 @@ Source2: kernel-xcpng-riscv64-server.config
 
 # The kernel could panic when the grant table grew while some grants were free
 Patch0:  0001-xen-grants-fix-the-free-list-when-growing-the-table.patch
+# For a guest that uses this kernel: the same two patches as in kernel-xcpng-riscv64
+Patch1:  0002-riscv-xen-let-a-guest-suspend.patch
+Patch2:  0003-riscv-xen-resume-in-another-domain.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -91,6 +94,8 @@ together, so that a host can go back to the one before.
 %prep
 %setup -q -n linux-xen-riscv64-k3-%{rev}
 %patch -P 0 -p1
+%patch -P 1 -p1
+%patch -P 2 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -186,6 +191,10 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.9
+- As a guest: suspend, resume and migration, as kernel-xcpng-riscv64 has them
+  since release 14
+
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.8
 - Ship the device trees of four more K3 boards, whose file names start with
   "k3-": the DeepComputing DC-ROMA III (FML13V05), the Firefly AIBOX-K3, the

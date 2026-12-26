@@ -9,7 +9,7 @@
 
 Name:    xcp-emu-manager
 Version: 1.2.1
-Release: 3.riscv64.1%{?dist}
+Release: 4.riscv64.1%{?dist}
 Summary: Tool used for managing xenguest
 License: GPL-3.0-only
 URL:     https://github.com/xcp-ng/xcp-emu-manager
@@ -25,6 +25,9 @@ BuildRequires: json-c-devel
 BuildRequires: libempserver-devel
 BuildRequires: make
 Requires: xen-tools >= 4.23.0-0.riscv64.20261226.14
+# An older Xen can't save a guest. xenopsd-xc needs xcpng-riscv64-dom0 >= 1.0.0-7,
+# which needs this package: so the floor here covers an update of XAPI alone too.
+Requires: xen-hypervisor >= 4.23.0-0.riscv64.20261226.14
 Provides: emu-manager = %{version}-%{release}
 
 %description
@@ -57,5 +60,8 @@ install -D -m 755 "$(find emu -name emu-manager -type f)" \
 %{_libexecdir}/xen/bin/emu-manager
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 1.2.1-4.riscv64.1
+- Require the Xen hypervisor that can save a guest
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 1.2.1-3.riscv64.1
 - First riscv64 package, for xe vm-suspend, vm-resume and vm-migrate

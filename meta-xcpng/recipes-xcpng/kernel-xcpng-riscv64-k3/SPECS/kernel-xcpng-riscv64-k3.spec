@@ -192,8 +192,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 
 %changelog
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.9
-- As a guest: suspend, resume and migration, as kernel-xcpng-riscv64 has them
-  since release 14
+- As a guest without a device of the host: suspend, resume and migration, as
+  kernel-xcpng-riscv64 has them since release 14. Xen refuses to save a guest
+  that was given a device
 
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.8
 - Ship the device trees of four more K3 boards, whose file names start with

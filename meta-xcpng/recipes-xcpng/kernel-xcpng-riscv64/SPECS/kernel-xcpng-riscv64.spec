@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 13
+%global pkgrel 14
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -65,6 +65,9 @@ Patch8:  0009-riscv-xen-implement-the-wallclock.patch
 Patch9:  0010-riscv-xen-don-t-lose-an-IPI-that-arrives-during-an-u.patch
 # The kernel could panic when the grant table grew while some grants were free
 Patch10: 0011-xen-grants-fix-the-free-list-when-growing-the-table.patch
+# Suspend, resume and migration as a guest (gounthar/xcpng-riscv64-stack#516)
+Patch11: 0012-riscv-xen-let-a-guest-suspend.patch
+Patch12: 0013-riscv-xen-resume-in-another-domain.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -120,6 +123,8 @@ together, so that a host can go back to the one before.
 %patch -P 8 -p1
 %patch -P 9 -p1
 %patch -P 10 -p1
+%patch -P 11 -p1
+%patch -P 12 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -219,6 +224,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.14
+- As a guest: suspend, resume and migration (gounthar/xcpng-riscv64-stack#516)
+
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.13
 - Build the driver for USB cameras as a module
 

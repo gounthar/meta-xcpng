@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        7%{?dist}
+Release:        8%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -63,6 +63,10 @@ done
 %ghost %attr(644,root,root) %{_sharedstatedir}/%{name}/set.sha256
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-8
+- domu_cpus and domu2_cpus are decimal numbers now, as the installer writes them;
+  hex needs 0x. On a host with 16 vCPUs for dom0, it got 22
+
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-7
 - offer_installed: an installer medium can start the installed XCP-ng
 

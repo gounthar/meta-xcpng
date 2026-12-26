@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        6%{?dist}
+Release:        7%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -63,6 +63,9 @@ done
 %ghost %attr(644,root,root) %{_sharedstatedir}/%{name}/set.sha256
 
 %changelog
+* Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-7
+- offer_installed: an installer medium can start the installed XCP-ng
+
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-6
 - Take the settings of the board from boards/NAME.cfg, NAME from "model" or
   "compatible" in its device tree

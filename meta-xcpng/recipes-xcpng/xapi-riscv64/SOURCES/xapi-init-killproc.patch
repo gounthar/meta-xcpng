@@ -1,0 +1,21 @@
+xapi-init: read the file that defines killproc
+
+stop() waits 60 seconds for xapi and then calls killproc. The function
+is in /etc/init.d/functions, from initscripts, which xapi-core already
+requires. But the script doesn't read that file: "killproc: command not
+found", exit status 127, and the unit fails.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+
+--- a/scripts/xapi-init
++++ b/scripts/xapi-init
+@@ -101,6 +101,9 @@ stop() {
+ 		RETRIES=$(( RETRIES - 1 ))
+ 	done
+ 
++	# only here: the file also changes PATH
++	# shellcheck disable=SC1091
++	. /etc/init.d/functions
+ 	killproc xapi
+ 	RETVAL=$?
+ 	if [ $RETVAL -eq 0 ]; then

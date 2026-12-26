@@ -1,26 +1,22 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch k3/tools-r41: d91a8641cd
-# (olkur's riscv-next-upstreaming plus the K3 hypervisor fixes), with on
-# top XCP-ng's xen.spec patch queue applied as commits, Baptiste Le Duc's
-# RISC-V xenguest and xenctrl work, and the build fixes the tools need on
-# RISC-V, then the V100 hardware-domain commits (PCI host bridges, MSIs
-# and the grant table for a direct-mapped hwdom from the host DT), and
-# the commit that pins a direct-mapped domain's vCPUs at creation, and
-# the XSA-533 and XSA-541 fixes. The queue is already in the tarball; the
-# patches below came later. Package names
-# follow xen.spec, so that xapi's BuildRequires (xen-devel,
-# xen-dom0-libs-devel, xen-ocaml-devel) resolve.
+# The tree is gitlab.com/gounthar/xen branch pkg/save-restore: olkur's
+# riscv-next-upstreaming at the base of stack/k3-next, that stack (the K3
+# and V100 fixes, XCP-ng's xen.spec queue, Baptiste Le Duc's xenguest and
+# xenctrl work, save and restore of guests), and the pygrub and libfsimage
+# fixes that were patches of this package. Package names follow xen.spec,
+# so that xapi's BuildRequires (xen-devel, xen-dom0-libs-devel,
+# xen-ocaml-devel) resolve.
 
-%global rev 8c1ccca63a
+%global rev b12cd7df69
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261217.12.git%{rev}%{?dist}
+Release: 0.riscv64.20261226.13.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -28,56 +24,6 @@ Source0: xen-riscv64-%{rev}.tar.gz
 Source1: xen-riscv64.config
 # U-Boot legacy image header writer (mkimage is not in the build root)
 Source2: mkuimage.py
-# Upstream Xen has the same bug (checked on staging, 2026-12-22).
-Patch0: pygrub-return-child-exit-code.patch
-# A timer for guest kernels built without SBI v0.1, like Debian's
-Patch1: 0001-xen-riscv-vsbi-implement-the-TIME-extension.patch
-# The date for guests; dom0's kernel (.8 on) tells Xen the time
-Patch2: 0002-xen-riscv-add-the-platform_op-hypercall.patch
-Patch3: 0003-xen-riscv-give-domains-a-wallclock.patch
-# Guests are told the MMU modes of the host, not sv57
-Patch4: 0004-tools-xenguest-give-guests-the-host-mmu-type.patch
-# A 27 MB initrd for a dom0less domain stopped Xen on the K3. Upstream
-# staging has the same code (read on 2026-12-23).
-Patch5: 0005-xen-riscv-map-over-page-tables-left-by-an-earlier-mapping.patch
-# Three more bugs in the same code. Upstream has them too (staging
-# 7a502cda36, read on 2026-12-24)
-Patch6: 0006-xen-riscv-ignore-the-attribute-bits-in-pte_to_paddr.patch
-Patch7: 0007-xen-riscv-don-t-run-past-the-range-when-a-page-table.patch
-Patch8: 0008-xen-riscv-refuse-to-change-a-part-of-a-superpage.patch
-# A guest that never traps could keep its physical CPU
-Patch9: 0009-xen-riscv-handle-pending-softirqs-before-a-vCPU-firs.patch
-# Removing a guest could stall while another domain still used its pages
-Patch10: 0010-xen-riscv-make-progress-in-relinquish_memory.patch
-# pygrub: read btrfs with LZO and zstd, like Fedora's images, and check the
-# lengths read from the disk
-Patch11: 0011-tools-libfsimage-build-the-btrfs-reader-with-LZO-sup.patch
-Patch12: 0012-tools-libfsimage-bound-btrfs-LZO-output-by-the-buffe.patch
-Patch13: 0013-tools-libfsimage-honour-the-offset-of-compressed-btr.patch
-Patch14: 0014-tools-libfsimage-fix-reading-of-compressed-inline-bt.patch
-Patch15: 0015-tools-libfsimage-add-zstd-support-to-the-btrfs-reade.patch
-Patch16: 0016-tools-libfsimage-size-the-btrfs-inline-buffer-for-th.patch
-Patch17: 0017-tools-libfsimage-check-btrfs-lengths-read-from-the-i.patch
-Patch18: 0018-tools-libfsimage-check-every-btrfs-tree-block-that-i.patch
-# pygrub: two failures on valid grub.cfg files, then the default entry of a
-# grub.cfg that uses blscfg, like Fedora's
-Patch19: 0019-tools-pygrub-fix-two-failures-on-valid-grub2-configu.patch
-Patch20: 0020-tools-pygrub-read-the-default-boot-loader-entry-with.patch
-# libfsimage: a disk cut off inside a file, and very large plain extents
-Patch21: 0021-tools-libfsimage-report-a-short-read-of-a-btrfs-exte.patch
-Patch22: 0022-tools-libfsimage-read-only-the-needed-part-of-plain-.patch
-# libfsimage: the btrfs plugin did not load with our LDFLAGS
-Patch23: 0023-tools-libfsimage-load-the-btrfs-plugin-when-LDFLAGS-.patch
-# ... and ended pygrub at some damaged disks
-Patch24: 0024-tools-libfsimage-give-btrfs-the-functions-it-needs-f.patch
-# pygrub: ended when it could not read the first partition
-Patch25: 0025-tools-pygrub-go-on-when-the-first-partition-can-t-be.patch
-Patch26: 0026-tools-pygrub-let-list-entries-fail-when-no-partition.patch
-# guests did not see the vector crypto extensions of the host
-Patch27: 0027-xen-riscv-tell-guests-about-the-vector-crypto-extens.patch
-# Xen stopped a guest when its physical CPU had no free interrupt file left
-Patch28: 0028-xen-riscv-inject-an-access-fault-when-a-device-rejec.patch
-Patch29: 0029-xen-riscv-let-vCPUs-share-the-h-w-guest-interrupt-fi.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -165,36 +111,6 @@ Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 
 %prep
 %setup -q -n xen-riscv64-%{rev}
-%patch -P 0 -p1
-%patch -P 1 -p1
-%patch -P 2 -p1
-%patch -P 3 -p1
-%patch -P 4 -p1
-%patch -P 5 -p1
-%patch -P 6 -p1
-%patch -P 7 -p1
-%patch -P 8 -p1
-%patch -P 9 -p1
-%patch -P 10 -p1
-%patch -P 11 -p1
-%patch -P 12 -p1
-%patch -P 13 -p1
-%patch -P 14 -p1
-%patch -P 15 -p1
-%patch -P 16 -p1
-%patch -P 17 -p1
-%patch -P 18 -p1
-%patch -P 19 -p1
-%patch -P 20 -p1
-%patch -P 21 -p1
-%patch -P 22 -p1
-%patch -P 23 -p1
-%patch -P 24 -p1
-%patch -P 25 -p1
-%patch -P 26 -p1
-%patch -P 27 -p1
-%patch -P 28 -p1
-%patch -P 29 -p1
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -301,6 +217,11 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.13
+- Move to the tree of branch pkg/save-restore, which has every patch of
+  this package. New: guests can be suspended, resumed and migrated. It
+  needs a guest kernel with suspend support and an emu-manager in dom0.
+
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.12.git8c1ccca63a
 - Let vCPUs share the interrupt files of a physical CPU. The K3 has 6 per CPU
   for guests, and Xen stopped the guest that needed a 7th

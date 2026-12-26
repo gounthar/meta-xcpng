@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.45.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.47.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -208,7 +208,8 @@ Patch2027: xapi-XSA-498-sdk-certificate-validation.patch
 Patch2028: xapi-XSA-530-vm-create-ha-appliance-rbac.patch
 # riscv64: boot through pygrub, as pvh does (gounthar/xcpng-riscv64-stack#409).
 Patch2029: xapi-riscv-indirect-boot.patch
-# riscv64: Xen can't save a domain, say so (gounthar/xcpng-riscv64-stack#422).
+# riscv64: refuse suspend and migration only when the guest's kernel can't do
+# it (gounthar/xcpng-riscv64-stack#422, #516).
 Patch2030: xapi-riscv-refuse-suspend.patch
 # riscv64: xapi exits at boot without this (gounthar/xcpng-riscv64-stack#440).
 Patch2031: xapi-riscv-host-display.patch
@@ -1703,6 +1704,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.47
+- riscv64: allow suspend, checkpoint and migration of guests whose kernel
+  supports it (gounthar/xcpng-riscv64-stack#516)
+- Rebuild against Xen 4.23.0-0.riscv64.20261226.13
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.45
 - xenopsd-xc: require qemu again, for the consoles of guests
   (gounthar/xcpng-riscv64-stack#452)

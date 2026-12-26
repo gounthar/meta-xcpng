@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 14
+%global pkgrel 15
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -224,6 +224,10 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.15
+- Build FAT's character set and binfmt_misc in: a stock cloud image that starts
+  with this kernel has no modules for it, and stopped in emergency mode
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.14
 - As a guest: suspend, resume and migration (gounthar/xcpng-riscv64-stack#516)
 

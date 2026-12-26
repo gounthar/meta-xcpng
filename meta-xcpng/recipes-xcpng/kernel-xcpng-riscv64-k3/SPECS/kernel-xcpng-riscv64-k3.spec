@@ -9,7 +9,7 @@
 
 %global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 9
+%global pkgrel 10
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -191,6 +191,13 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.10
+- Build FAT's character set and binfmt_misc in: a stock cloud image that starts
+  with this kernel has no modules for it, and stopped in emergency mode
+- Correction for release 9: don't suspend or migrate a guest that has a device
+  of the host. Xen refuses one with a hardware interrupt, but only after the
+  guest has stopped
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.9
 - As a guest without a device of the host: suspend, resume and migration, as
   kernel-xcpng-riscv64 has them since release 14. Xen refuses to save a guest

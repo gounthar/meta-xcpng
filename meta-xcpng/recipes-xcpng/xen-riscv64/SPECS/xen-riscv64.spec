@@ -1,7 +1,7 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch pkg/guest-aia-nodes: olkur's
+# The tree is gitlab.com/gounthar/xen branch fix/icache-migration-r16: olkur's
 # riscv-next-upstreaming at the base of stack/k3-next, that stack (the K3
 # and V100 fixes, XCP-ng's xen.spec queue, Baptiste Le Duc's xenguest and
 # xenctrl work, save and restore of guests), and the pygrub and libfsimage
@@ -9,14 +9,14 @@
 # so that xapi's BuildRequires (xen-devel, xen-dom0-libs-devel,
 # xen-ocaml-devel) resolve.
 
-%global rev 9efef8a1cf
+%global rev 13621ff78a
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261226.17.git%{rev}%{?dist}
+Release: 0.riscv64.20261226.18.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -220,6 +220,11 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.18
+- Run fence.i when a vCPU moves to another CPU. A guest could go on with old
+  instructions after it had changed its code: rarely, a Linux VM stopped right
+  after "Ticket spinlock: enabled", early in its start
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.17
 - CONFIG_PDX_OFFSET_COMPRESSION=y: Xen starts on machines with memory banks that
   are terabytes apart, such as SpacemiT's V100

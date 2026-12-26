@@ -66,6 +66,7 @@ done
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-8
 - domu_cpus and domu2_cpus are decimal numbers now, as the installer writes them;
   hex needs 0x. On a host with 16 vCPUs for dom0, it got 22
+- Name the setting when its value is refused
 
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-7
 - offer_installed: an installer medium can start the installed XCP-ng

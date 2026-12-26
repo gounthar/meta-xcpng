@@ -16,7 +16,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261226.16.git%{rev}%{?dist}
+Release: 0.riscv64.20261226.17.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -220,6 +220,10 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.17
+- CONFIG_PDX_OFFSET_COMPRESSION=y: Xen starts on machines with memory banks that
+  are terabytes apart, such as SpacemiT's V100
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.16
 - Guests see their interrupt controller (IMSIC and APLIC), so that they can
   send interrupts between their vCPUs without a call into Xen. Update Xen and

@@ -1,0 +1,69 @@
+From e0aa9a76e9c9141bd1b9fa69e778d6a622eb283e Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sat, 26 Dec 2026 02:36:33 +0100
+Subject: [PATCH 2/2] xen/riscv: keep a domain's start time when its time
+ offset is set
+
+The time offset holds the time from Xen's start to the domain's, on top
+of what the toolstack asks for. XEN_DOMCTL_settimeoffset replaced both,
+so an offset set while the domain runs put its date back by the time
+that Xen was up when the domain started.
+
+Keep the start apart, and add it again.
+
+Assisted-by: Claude
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ xen/arch/riscv/domain.c             | 3 ++-
+ xen/arch/riscv/include/asm/domain.h | 6 ++++++
+ xen/arch/riscv/time.c               | 2 +-
+ 3 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/xen/arch/riscv/domain.c b/xen/arch/riscv/domain.c
+index f6d35ad72e4..f3759aabb00 100644
+--- a/xen/arch/riscv/domain.c
++++ b/xen/arch/riscv/domain.c
+@@ -1078,8 +1078,9 @@ void arch_domain_creation_finished(struct domain *d)
+     if ( !d->arch.start_time )
+         d->arch.start_time = now;
+ 
+-    d->time_offset.seconds +=
++    d->arch.start_seconds =
+         (NOW() - ticks_to_ns(now - d->arch.start_time)) / SECONDS(1);
++    d->time_offset.seconds += d->arch.start_seconds;
+     update_domain_wallclock_time(d);
+ }
+ 
+diff --git a/xen/arch/riscv/include/asm/domain.h b/xen/arch/riscv/include/asm/domain.h
+index 0a91e286965..bc0919cd347 100644
+--- a/xen/arch/riscv/include/asm/domain.h
++++ b/xen/arch/riscv/include/asm/domain.h
+@@ -161,6 +161,12 @@ struct arch_domain {
+     /* What the guest's time CSR was when the domain first ran */
+     uint64_t start_time;
+ 
++    /*
++     * Seconds from Xen's start to the domain's, 0 before its first run. Part
++     * of d->time_offset, on top of what the toolstack asks for.
++     */
++    int64_t start_seconds;
++
+     /* Continuable domain_relinquish_resources(). */
+     unsigned int rel_priv;
+     struct page_list_head relmem_list;
+diff --git a/xen/arch/riscv/time.c b/xen/arch/riscv/time.c
+index 4a4d552cb41..23bfd8f5f9c 100644
+--- a/xen/arch/riscv/time.c
++++ b/xen/arch/riscv/time.c
+@@ -79,7 +79,7 @@ static void __init preinit_dt_xen_time(void)
+ 
+ void domain_set_time_offset(struct domain *d, int64_t time_offset_seconds)
+ {
+-    d->time_offset.seconds = time_offset_seconds;
++    d->time_offset.seconds = time_offset_seconds + d->arch.start_seconds;
+     d->time_offset.set = true;
+     update_domain_wallclock_time(d);
+ }
+-- 
+2.47.3
+

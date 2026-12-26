@@ -16,7 +16,7 @@
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261226.13.git%{rev}%{?dist}
+Release: 0.riscv64.20261226.14.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -24,6 +24,9 @@ Source0: xen-riscv64-%{rev}.tar.gz
 Source1: xen-riscv64.config
 # U-Boot legacy image header writer (mkimage is not in the build root)
 Source2: mkuimage.py
+# Parts of two release 12 patches that the branch lacks
+Patch1: 0001-xen-riscv-no-date-before-1970-for-Xens-start.patch
+Patch2: 0002-xen-riscv-keep-the-start-time-with-a-new-offset.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -110,7 +113,7 @@ Provides: oxenstored = %{version}-%{release}
 Dom0 tools: xl, xenstored, xenconsoled, xenguest and the rest.
 
 %prep
-%setup -q -n xen-riscv64-%{rev}
+%autosetup -p1 -n xen-riscv64-%{rev}
 
 %build
 export XEN_TARGET_ARCH=riscv64
@@ -217,9 +220,9 @@ done
 %{python3_sitearch}/*
 
 %changelog
-* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.13
-- Move to the tree of branch pkg/save-restore, which has every patch of
-  this package. New: guests can be suspended, resumed and migrated. It
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.14
+- Move to the tree of branch pkg/save-restore, which has the patches of this
+  package, except parts of the two for the date: keep those here. New: guests can be suspended, resumed and migrated. It
   needs a guest kernel with suspend support and an emu-manager in dom0.
 
 * Fri Dec 25 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261217.12.git8c1ccca63a

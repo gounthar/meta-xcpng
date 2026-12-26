@@ -24,7 +24,7 @@ BuildRequires: gcc
 BuildRequires: json-c-devel
 BuildRequires: libempserver-devel
 BuildRequires: make
-Requires: xen-tools
+Requires: xen-tools >= 4.23.0-0.riscv64.20261226.14
 Provides: emu-manager = %{version}-%{release}
 
 %description

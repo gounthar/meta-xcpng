@@ -204,7 +204,7 @@ cp -r scripts/qmp %{buildroot}%{_datarootdir}/qemu
 
 %changelog
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com>
-- Rebuild against Xen 4.23.0-0.riscv64.20261226.13
+- Rebuild against Xen 4.23.0-0.riscv64.20261226.14
 
 * Tue Dec 22 2026 Bruno Verachten <gounthar@gmail.com>
 - Rebuild against Xen 4.23.0-0.riscv64.20261217.2

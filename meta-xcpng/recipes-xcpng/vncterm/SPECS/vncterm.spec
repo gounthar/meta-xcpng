@@ -87,7 +87,7 @@ grep -xq 'pts/0' /etc/securetty || echo 'pts/0' >>/etc/securetty
 
 %changelog
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com>
-- Rebuild against Xen 4.23.0-0.riscv64.20261226.13
+- Rebuild against Xen 4.23.0-0.riscv64.20261226.14
 
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com>
 - Require qemu again: without its keymaps vncterm does not start

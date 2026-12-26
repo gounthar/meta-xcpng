@@ -9,7 +9,7 @@
 Summary: vncterm tty to vnc utility
 Name: vncterm
 Version: 10.2.2
-Release: 16%{?xsrel}%{?dist}
+Release: 17%{?xsrel}%{?dist}
 License: GPL
 Group: System/Hypervisor
 Source0: vncterm-10.2.2.tar.gz
@@ -86,6 +86,9 @@ grep -xq 'pts/0' /etc/securetty || echo 'pts/0' >>/etc/securetty
 %{?_cov_results_package}
 
 %changelog
+* Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com>
+- Rebuild against Xen 4.23.0-0.riscv64.20261226.13
+
 * Wed Dec 23 2026 Bruno Verachten <gounthar@gmail.com>
 - Require qemu again: without its keymaps vncterm does not start
   (gounthar/xcpng-riscv64-stack#452)

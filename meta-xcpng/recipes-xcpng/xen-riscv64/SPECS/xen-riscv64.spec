@@ -1,7 +1,7 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch pkg/round-51: olkur's
+# The tree is gitlab.com/gounthar/xen branch pkg/round-52: olkur's
 # riscv-next-upstreaming at the base of stack/k3-next, that stack (the K3
 # and V100 fixes, XCP-ng's xen.spec queue, Baptiste Le Duc's xenguest and
 # xenctrl work, save and restore of guests), and the pygrub and libfsimage
@@ -9,14 +9,14 @@
 # so that xapi's BuildRequires (xen-devel, xen-dom0-libs-devel,
 # xen-ocaml-devel) resolve.
 
-%global rev 924a9f3ad8
+%global rev bf93eaec1a
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261226.19.git%{rev}%{?dist}
+Release: 0.riscv64.20261227.20.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -220,6 +220,14 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261227.20
+- Keep a VM's platform:timeoffset when it is resumed or migrated. Without it,
+  the date of a VM with such an offset and no NTP was wrong afterwards. Restart
+  such a VM once after this update, before you suspend or migrate it: if an
+  older release has resumed or migrated it, its date jumps forward by the offset
+- Missing from the entry of release 19: Xen maps and copies a large initrd in
+  chunks
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261226.19
 - CONFIG_IOREQ_SERVER=y: a program in dom0 can emulate virtio-mmio devices for a
   VM, and xl describes them to the guest. A VM without such a device is unchanged

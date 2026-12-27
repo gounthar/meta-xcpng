@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.47.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.48.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -215,6 +215,8 @@ Patch2030: xapi-riscv-refuse-suspend.patch
 Patch2031: xapi-riscv-host-display.patch
 # riscv64: a restored guest has to be able to suspend again (stack #516).
 Patch2032: xapi-riscv-restored-can-suspend.patch
+# xapi-init calls killproc without reading its file.
+Patch2033: xapi-init-killproc.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1709,6 +1711,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.48
+- xapi-init: end a xapi that doesn't stop within 60 seconds. The script called
+  killproc without reading its file
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.47
 - riscv64: allow suspend, checkpoint and migration of guests whose kernel
   supports it, also after a resume (gounthar/xcpng-riscv64-stack#516)

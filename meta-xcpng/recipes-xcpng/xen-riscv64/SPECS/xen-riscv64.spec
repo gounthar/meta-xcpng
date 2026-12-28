@@ -9,14 +9,14 @@
 # so that xapi's BuildRequires (xen-devel, xen-dom0-libs-devel,
 # xen-ocaml-devel) resolve.
 
-%global rev baf0ca5493
+%global rev 49ff7fd008
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261227.21.git%{rev}%{?dist}
+Release: 0.riscv64.20261228.21.1.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -220,6 +220,12 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261228.21.1
+- Fix a crash in the teardown of a VM's page tables
+- Give a domain a fault, not a crash, for a write to a page that is mapped
+  read-only
+- Keep the start time of a VM exact, not rounded to a second
+
 * Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261227.21
 - Don't crash a VM that calls an SBI base extension function that Xen doesn't
   know. A VM with a SpacemiT kernel crashed at its start when it had fewer vCPUs

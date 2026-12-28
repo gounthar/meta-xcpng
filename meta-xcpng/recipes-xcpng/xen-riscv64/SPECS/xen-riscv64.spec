@@ -1,7 +1,7 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch fix/531-base-ecall: olkur's
+# The tree is gitlab.com/gounthar/xen branch pkg/round-53: olkur's
 # riscv-next-upstreaming at the base of stack/k3-next, that stack (the K3
 # and V100 fixes, XCP-ng's xen.spec queue, Baptiste Le Duc's xenguest and
 # xenctrl work, save and restore of guests), and the pygrub and libfsimage

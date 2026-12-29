@@ -69,7 +69,7 @@
 	url = https://github.com/xcp-ng-rpms/dmv-utils.git
 [submodule "meta-xcpng/recipes-xcpng/xsconsole"]
 	path = meta-xcpng/recipes-xcpng/xsconsole
-	url = https://github.com/xcp-ng-rpms/xsconsole.git
+	url = https://github.com/gounthar/xsconsole-rpm.git
 [submodule "meta-xcpng/recipes-xcpng/vcputune"]
 	path = meta-xcpng/recipes-xcpng/vcputune
 	url = https://github.com/xcp-ng-rpms/vcputune.git

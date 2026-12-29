@@ -102,7 +102,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.49.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.52.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -222,6 +222,9 @@ Patch2035: xapi-riscv-sound-platform-key.patch
 Patch2036: xapi-riscv-sound-qemu-user.patch
 # A unit test compares the schema, which XCP-ng's patches above change.
 Patch2037: xapi-schema-hash.patch
+# A halted VM moves by copying its disks, also on storage without a mirror. The
+# receiving host then writes the disk with vhd-tool when there is no tapdisk.
+Patch2040: xapi-halted-vm-copy.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1721,6 +1724,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.52
+- Move a halted VM with its disks to another host, also when the storage has no
+  mirror
+
 * Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.49
 - riscv64: a virtual sound card for a VM with platform:sound=true. Each one has
   its own QEMU, without root rights (gounthar/xcpng-riscv64-stack#529). Restart

@@ -1,0 +1,659 @@
+Subject: move a halted VM when the storage has no mirror
+
+XAPI asked both storages for VDI_MIRROR, also for a halted VM. Nothing
+writes to the disks of a halted VM, so a copy is enough. When one side has
+no mirror, ask for snapshots only. With a mirror on both sides, with
+SMAPIv3 storage, and for VMs that are not halted, a move goes the same way
+as before.
+
+Still refused: a disk that also belongs to another VM, because that VM can
+start. The move also fails when a disk was activated for writing since its
+copy.
+
+The copied VDI itself becomes the disk of the VM. DATA.copy destroys it
+and returns a snapshot of it.
+
+For all moves: a disk whose copy fails is now destroyed on the receiving
+side, and a disk gets its content_id before the copy, not after it.
+
+The receiving side needed tapdisk or an NBD server to write the disk. For
+a loop device, for example of the rawfile storage on RISC-V, it now starts
+"vhd-tool serve". Its NBD server
+- sends the announcement (NBDMAGIC and the version) which a client reads
+  first;
+- replies to a write when the data is on the disk, because the sender
+  destroys its copy after the last reply.
+Before the device is detached, XAPI waits for vhd-tool to end.
+
+An SMAPIv1 driver without an NBD server gives an empty address. That
+counted as an NBD server, and its address could not be parsed.
+
+diff --git a/ocaml/vhd-tool/src/impl.ml b/ocaml/vhd-tool/src/impl.ml
+index 530c915..592242c 100644
+--- a/ocaml/vhd-tool/src/impl.ml
++++ b/ocaml/vhd-tool/src/impl.ml
+@@ -1197,6 +1197,10 @@ let stream common args =
+ let serve_nbd_to_raw common size c dest _ _ _ _ =
+   let flags = [] in
+   let open Nbd.Protocol in
++  (* The client reads the announcement first *)
++  let buf = Cstruct.create Announcement.sizeof in
++  Announcement.marshal buf `V1 ;
++  c.Channels.really_write buf >>= fun () ->
+   let buf = Cstruct.create (Negotiate.sizeof `V1) in
+   Negotiate.marshal buf (Negotiate.V1 {Negotiate.size; flags}) ;
+   c.Channels.really_write buf >>= fun () ->
+@@ -1217,11 +1221,18 @@ let serve_nbd_to_raw common size c dest _ _ _ _ =
+   let req = Cstruct.create Request.sizeof in
+   let rep = Cstruct.create Reply.sizeof in
+   let rec serve_requests () =
+-    c.Channels.really_read req >>= fun () ->
+-    match Request.unmarshal req with
+-    | Error e ->
++    (* Between two requests, a closed connection is the end: not every client
++       sends a disconnect *)
++    Lwt.catch
++      (fun () -> c.Channels.really_read req >>= fun () -> return true)
++      (function End_of_file -> return false | e -> fail e)
++    >>= fun more ->
++    match if more then Some (Request.unmarshal req) else None with
++    | None | Some (Ok {Request.ty= Command.Disc; _}) ->
++        return ()
++    | Some (Error e) ->
+         fail e
+-    | Ok request ->
++    | Some (Ok request) ->
+         if common.Common.debug then
+           Printf.fprintf stderr "%s\n%!" (Request.to_string request) ;
+         ( match request.Request.ty with
+@@ -1233,6 +1244,13 @@ let serve_nbd_to_raw common size c dest _ _ _ _ =
+                 )
+                 request
+               >>= fun () ->
++              (* The client can't ask for a flush, and may delete its own copy
++                 after the last reply: only confirm what is on the disk *)
++              Lwt.wrap1 Vhd_format_lwt.File.fsync
++                (Lwt_unix.unix_file_descr
++                   (Vhd_format_lwt.IO.to_file_descr dest)
++                )
++              >>= fun () ->
+               Reply.marshal rep
+                 {Reply.error= Ok (); handle= request.Request.handle} ;
+               c.Channels.really_write rep
+diff --git a/ocaml/xapi/storage_migrate.ml b/ocaml/xapi/storage_migrate.ml
+index 535a3fc..defa7ed 100644
+--- a/ocaml/xapi/storage_migrate.ml
++++ b/ocaml/xapi/storage_migrate.ml
+@@ -359,6 +359,55 @@ let nbd_handler req s ?(vm = "0") sr vdi dp =
+     )
+     (fun () -> Unix.close control_fd)
+ 
++(** The loop device of an attached VDI that has no NBD server: neither tapdisk
++    nor an SMAPIv3 datapath is behind it. No other device, because the sender
++    leaves out empty blocks: a new file reads as zeroes there, but a volume can
++    still have the data of an older one. *)
++let plain_block_device ~sr ~vdi ~dp ~vm =
++  let backend =
++    Storage_utils.transform_storage_exn (fun () ->
++        Local.DP.attach_info "nbd" sr vdi dp vm
++    )
++  in
++  match Storage_interface.implementations_of_backend backend with
++  | _, {path} :: _, _, []
++    when Storage_smapiv1_migrate.tapdisk_of_attach_info backend = None
++         && String.starts_with ~prefix:"/dev/loop" (Unix.realpath path) ->
++      Some path
++  | _ ->
++      None
++
++(* The datapaths whose device a vhd-tool of [import_nbd_proxy] has open *)
++let served_datapaths = Hashtbl.create 4
++
++let served_datapaths_m = Mutex.create ()
++
++let while_served dp f =
++  let locked g =
++    Xapi_stdext_threads.Threadext.Mutex.execute served_datapaths_m g
++  in
++  locked (fun () -> Hashtbl.add served_datapaths dp ()) ;
++  finally f (fun () -> locked (fun () -> Hashtbl.remove served_datapaths dp))
++
++(** The sender is done before vhd-tool has seen the end of the connection. Wait
++    for vhd-tool, or the device is still busy when it is detached. *)
++let wait_until_unserved dp =
++  let served () =
++    Xapi_stdext_threads.Threadext.Mutex.execute served_datapaths_m (fun () ->
++        Hashtbl.mem served_datapaths dp
++    )
++  in
++  let rec wait n =
++    if served () then
++      if n = 0 then
++        warn "%s: vhd-tool still uses the device of %s" __FUNCTION__ dp
++      else (
++        Thread.delay 0.1 ;
++        wait (n - 1)
++      )
++  in
++  wait 600
++
+ (** nbd_proxy is a http handler but will turn the http connection into an nbd connection.
+ It proxies the connection between the sender and the generic nbd server, as returned
+ by [get_nbd_server dp sr vdi vm]. *)
+@@ -367,25 +416,51 @@ let import_nbd_proxy req s vm sr vdi dp =
+   let sr, vdi = Storage_interface.(Sr.of_string sr, Vdi.of_string vdi) in
+   req.Http.Request.close <- true ;
+   let vm = Vm.of_string vm in
+-  let path =
+-    Storage_utils.transform_storage_exn (fun () ->
+-        Local.DATA.get_nbd_server "nbd" dp sr vdi vm
+-    )
+-  in
+-  debug "%s got nbd server path %s" __FUNCTION__ path ;
+-  Http_svr.headers s (Http.http_200_ok () @ ["Transfer-encoding: nbd"]) ;
+-  let control_fd = Unixext.open_connection_unix_fd path in
+-  finally
+-    (fun () ->
+-      let s' = Unix.dup s in
+-      let control_fd' = Unix.dup control_fd in
+-      debug "%s: Connected; running proxy (between fds: %d and %d)" __FUNCTION__
+-        (Unixext.int_of_file_descr control_fd')
+-        (Unixext.int_of_file_descr s') ;
+-      Unixext.proxy s' control_fd' ;
+-      debug "%s: proxy exited" __FUNCTION__
+-    )
+-    (fun () -> Unix.close control_fd)
++  match plain_block_device ~sr ~vdi ~dp ~vm with
++  | Some path ->
++      debug "%s: no NBD server for %s, using vhd-tool" __FUNCTION__ path ;
++      Http_svr.headers s (Http.http_200_ok () @ ["Transfer-encoding: nbd"]) ;
++      (* Not Vhd_tool_wrapper: it depends on this module *)
++      let fd = Uuidx.(to_string (make ())) in
++      while_served dp @@ fun () ->
++      Vhd_qcow_parsing.run_tool !Xapi_globs.vhd_tool ~replace_fds:[(fd, s)]
++        ignore
++        [
++          "serve"
++        ; "--source-format"
++        ; "raw"
++        ; "--source-protocol"
++        ; "nbd"
++        ; "--source-fd"
++        ; fd
++        ; "--destination"
++        ; "file://" ^ path
++        ; "--destination-format"
++        ; "raw"
++        ; "--direct"
++        ; "--prezeroed"
++        ]
++  | None ->
++      let path =
++        Storage_utils.transform_storage_exn (fun () ->
++            Local.DATA.get_nbd_server "nbd" dp sr vdi vm
++        )
++      in
++      debug "%s got nbd server path %s" __FUNCTION__ path ;
++      Http_svr.headers s (Http.http_200_ok () @ ["Transfer-encoding: nbd"]) ;
++      let control_fd = Unixext.open_connection_unix_fd path in
++      finally
++        (fun () ->
++          let s' = Unix.dup s in
++          let control_fd' = Unix.dup control_fd in
++          debug "%s: Connected; running proxy (between fds: %d and %d)"
++            __FUNCTION__
++            (Unixext.int_of_file_descr control_fd')
++            (Unixext.int_of_file_descr s') ;
++          Unixext.proxy s' control_fd' ;
++          debug "%s: proxy exited" __FUNCTION__
++        )
++        (fun () -> Unix.close control_fd)
+ 
+ let with_dbg ~name ~dbg f =
+   Debug_info.with_dbg ~with_thread:true ~module_name:__MODULE__ ~name ~dbg f
+@@ -421,8 +496,15 @@ let with_task_and_thread ~dbg f =
+ 
+ let copy ~dbg ~sr ~vdi ~vm ~url ~dest ~verify_dest =
+   with_task_and_thread ~dbg (fun task ->
+-      Storage_smapiv1_migrate.Copy.copy_into_sr ~task ~dbg:dbg.Debug_info.log
+-        ~sr ~vdi ~vm ~url ~dest ~verify_dest
++      Storage_smapiv1_migrate.Copy.copy_into_sr ~keep:false ~task
++        ~dbg:dbg.Debug_info.log ~sr ~vdi ~vm ~url ~dest ~verify_dest
++  )
++
++let copy_and_keep ~dbg ~sr ~vdi ~vm ~url ~dest ~verify_dest =
++  with_dbg ~name:__FUNCTION__ ~dbg @@ fun dbg ->
++  with_task_and_thread ~dbg (fun task ->
++      Storage_smapiv1_migrate.Copy.copy_into_sr ~keep:true ~task
++        ~dbg:dbg.Debug_info.log ~sr ~vdi ~vm ~url ~dest ~verify_dest
+   )
+ 
+ let start ~dbg ~sr ~vdi ~dp ~mirror_vm ~copy_vm ~live_vm ~url ~dest ~verify_dest
+diff --git a/ocaml/xapi/storage_mux.ml b/ocaml/xapi/storage_mux.ml
+index c2a0b7f..ce60ff5 100644
+--- a/ocaml/xapi/storage_mux.ml
++++ b/ocaml/xapi/storage_mux.ml
+@@ -146,6 +146,7 @@ module Mux = struct
+       with_dbg ~name:"DP.destroy2" ~dbg @@ fun di ->
+       info "DP.destroy2 dbg:%s dp:%s sr:%s vdi:%s vm:%s allow_leak:%b" dbg dp
+         (s_of_sr sr) (s_of_vdi vdi) (s_of_vm vm) allow_leak ;
++      Storage_migrate.wait_until_unserved dp ;
+       let module C = StorageAPI (Idl.Exn.GenClient (struct
+         let rpc = of_sr sr
+       end)) in
+diff --git a/ocaml/xapi/storage_smapiv1.ml b/ocaml/xapi/storage_smapiv1.ml
+index dc1a48e..8cd40cb 100644
+--- a/ocaml/xapi/storage_smapiv1.ml
++++ b/ocaml/xapi/storage_smapiv1.ml
+@@ -453,33 +453,37 @@ module SMAPIv1 : Server_impl = struct
+               ) ;
+               {
+                 implementations=
++                  (* A driver without an NBD server gives an empty address *)
++                  (let nbd =
++                     match attach_info_v1.Smint.params_nbd with
++                     | "" ->
++                         []
++                     | uri ->
++                         [Nbd {uri}]
++                   in
+                   (* Use NBD if the config file prescribes it or if there is no other option *)
+-                  ( match
++                  match
+                       ( !Xapi_globs.prefer_nbd_attach
+                       , attach_info_v1.Smint.params
+                       )
+                     with
+                   | true, _ | false, None ->
+-                      [
+-                        XenDisk
++                      XenDisk
+                           {
+                             params= attach_info_v1.Smint.params_nbd
+                           ; extra= attach_info_v1.Smint.xenstore_data
+                           ; backend_type= "vbd3"
+                           }
+-                      ; Nbd {uri= attach_info_v1.Smint.params_nbd}
+-                      ]
++                      :: nbd
+                   | false, Some params ->
+-                      [
+-                        XenDisk
++                      XenDisk
+                           {
+                             params
+                           ; extra= attach_info_v1.Smint.xenstore_data
+                           ; backend_type= "vbd3"
+                           }
+-                      ; BlockDevice {path= params}
+-                      ; Nbd {uri= attach_info_v1.Smint.params_nbd}
+-                      ]
++                      :: BlockDevice {path= params}
++                      :: nbd
+                   )
+               }
+           )
+diff --git a/ocaml/xapi/storage_smapiv1_migrate.ml b/ocaml/xapi/storage_smapiv1_migrate.ml
+index b4cc5c7..7db4d25 100644
+--- a/ocaml/xapi/storage_smapiv1_migrate.ml
++++ b/ocaml/xapi/storage_smapiv1_migrate.ml
+@@ -149,8 +149,9 @@ let perform_cleanup_actions =
+   )
+ 
+ module Copy = struct
+-  (** [copy_into_vdi] is similar to [copy_into_sr] but requires a [dest_vdi] parameter *)
+-  let copy_into_vdi ~task ~dbg ~sr ~vdi ~vm ~url ~dest ~dest_vdi ~verify_dest =
++  (** [copy_into_vdi] is similar to [copy_into_sr] but requires a [dest_vdi] parameter.
++      [set_local_id]: give the local VDI a content_id if it has none *)
++  let copy_into_vdi ~set_local_id ~task ~dbg ~sr ~vdi ~vm ~url ~dest ~dest_vdi ~verify_dest =
+     let (module Remote) = get_remote_backend url verify_dest in
+     D.debug "copy local=%s/%s url=%s remote=%s/%s verify_dest=%B"
+       (Storage_interface.Sr.string_of sr)
+@@ -179,6 +180,13 @@ module Copy = struct
+         local_vdi.virtual_size remote_vdi.virtual_size ;
+       failwith "local VDI is larger than the remote VDI"
+     ) ;
++    (* PR-1255: XXX: this is useful because we don't have content_ids by default.
++       Before the copy, because a VDI that is activated for writing loses its
++       content_id: to set it afterwards would hide that. *)
++    if set_local_id then (
++      D.debug "setting local content_id <- %s" local_vdi.content_id ;
++      Local.VDI.set_content_id dbg sr local_vdi.vdi local_vdi.content_id
++    ) ;
+     let on_fail : (unit -> unit) list ref = ref [] in
+     let base_vdi =
+       try
+@@ -283,9 +291,6 @@ module Copy = struct
+         (Storage_interface.Vdi.string_of dest_vdi) ;
+       D.debug "setting remote content_id <- %s" local_vdi.content_id ;
+       Remote.VDI.set_content_id dbg dest dest_vdi local_vdi.content_id ;
+-      (* PR-1255: XXX: this is useful because we don't have content_ids by default *)
+-      D.debug "setting local content_id <- %s" local_vdi.content_id ;
+-      Local.VDI.set_content_id dbg sr local_vdi.vdi local_vdi.content_id ;
+       (* Re-find the VDI to get the updated content_id info *)
+       let remote_vdi, _ =
+         find_vdi ~dbg ~sr:dest ~vdi:dest_vdi (module Remote)
+@@ -298,8 +303,9 @@ module Copy = struct
+ 
+   (** [copy_into_sr] does not requires a dest vdi to be provided, instead, it will
+   find the nearest vdi on the [dest] sr, and if there is no such vdi, it will
+-  create one. *)
+-  let copy_into_sr ~task ~dbg ~sr ~vdi ~vm ~url ~dest ~verify_dest =
++  create one. The result is a snapshot of the copy, or with [keep] the copy
++  itself. *)
++  let copy_into_sr ~keep ~task ~dbg ~sr ~vdi ~vm ~url ~dest ~verify_dest =
+     D.debug "copy sr:%s vdi:%s url:%s dest:%s verify_dest:%B"
+       (Storage_interface.Sr.string_of sr)
+       (Storage_interface.Vdi.string_of vdi)
+@@ -360,7 +366,19 @@ module Copy = struct
+           match nearest with
+           | Some vdi ->
+               D.debug "Cloning VDI" ;
+-              let vdi_clone = Remote.VDI.clone dbg dest vdi in
++              (* A clone takes its name from the VDI given here *)
++              let vdi_clone =
++                Remote.VDI.clone dbg dest
++                  ( if keep then
++                      {
++                        vdi with
++                        name_label= local_vdi.name_label
++                      ; name_description= local_vdi.name_description
++                      }
++                    else
++                      vdi
++                  )
++              in
+               D.debug "Clone: %s" (Storage_interface.Vdi.string_of vdi_clone.vdi) ;
+               ( if vdi_clone.virtual_size <> local_vdi.virtual_size then
+                   let new_size =
+@@ -375,14 +393,32 @@ module Copy = struct
+               D.debug "Creating a blank remote VDI" ;
+               Remote.VDI.create dbg dest {local_vdi with sm_config= []}
+         in
+-        let remote_copy =
+-          copy_into_vdi ~task ~dbg ~sr ~vdi ~vm ~url ~dest
+-            ~dest_vdi:remote_base.vdi ~verify_dest
+-          |> vdi_info
++        let result =
++          try
++            let remote_copy =
++              (* With [keep], the caller has set it. If it is gone now, then
++                 somebody writes to the VDI, and it must not get one. *)
++              copy_into_vdi ~set_local_id:(not keep) ~task ~dbg ~sr ~vdi ~vm ~url ~dest
++                ~dest_vdi:remote_base.vdi ~verify_dest
++              |> vdi_info
++            in
++            if keep then
++              remote_copy
++            else
++              Remote.VDI.snapshot dbg dest remote_copy
++          with e ->
++            (* Nobody else knows this VDI *)
++            D.debug "Destroying the incomplete remote VDI %s"
++              (Storage_interface.Vdi.string_of remote_base.vdi) ;
++            ( try Remote.VDI.destroy dbg dest remote_base.vdi
++              with e' ->
++                D.error "Failed to destroy the incomplete remote VDI: %s"
++                  (Printexc.to_string e')
++            ) ;
++            raise e
+         in
+-        let snapshot = Remote.VDI.snapshot dbg dest remote_copy in
+-        Remote.VDI.destroy dbg dest remote_copy.vdi ;
+-        Some (Vdi_info snapshot)
++        if not keep then Remote.VDI.destroy dbg dest remote_base.vdi ;
++        Some (Vdi_info result)
+       with e ->
+         D.error "Caught %s: copying snapshots vdi" (Printexc.to_string e) ;
+         raise (Storage_error (Internal_error (Printexc.to_string e)))
+@@ -558,7 +594,7 @@ let mirror_copy ~task ~dbg ~sr ~snapshot ~copy_vm ~url ~dest_sr ~remote_mirror
+   (* Copy the snapshot to the remote *)
+   try
+     Storage_task.with_subtask task "copy" (fun () ->
+-        Copy.copy_into_vdi ~task ~dbg ~sr ~vdi:snapshot.vdi ~vm:copy_vm ~url
++        Copy.copy_into_vdi ~set_local_id:true ~task ~dbg ~sr ~vdi:snapshot.vdi ~vm:copy_vm ~url
+           ~dest:dest_sr ~dest_vdi:remote_mirror.Mirror.copy_diffs_to
+           ~verify_dest
+     )
+diff --git a/ocaml/xapi/storage_smapiv1_migrate.mli b/ocaml/xapi/storage_smapiv1_migrate.mli
+index a102185..eb81767 100644
+--- a/ocaml/xapi/storage_smapiv1_migrate.mli
++++ b/ocaml/xapi/storage_smapiv1_migrate.mli
+@@ -27,7 +27,8 @@ val tapdisk_of_attach_info : Storage_interface.backend -> Tapctl.tapdev option
+ 
+ module Copy : sig
+   val copy_into_vdi :
+-       task:Storage_task.Storage_task.task_handle
++       set_local_id:bool
++    -> task:Storage_task.Storage_task.task_handle
+     -> dbg:string
+     -> sr:Storage_interface.sr
+     -> vdi:Storage_interface.vdi
+@@ -39,7 +40,8 @@ module Copy : sig
+     -> Storage_interface.async_result_t option
+ 
+   val copy_into_sr :
+-       task:Storage_task.Storage_task.task_handle
++       keep:bool
++    -> task:Storage_task.Storage_task.task_handle
+     -> dbg:string
+     -> sr:Storage_interface.sr
+     -> vdi:Storage_interface.vdi
+diff --git a/ocaml/xapi/xapi_vm_migrate.ml b/ocaml/xapi/xapi_vm_migrate.ml
+index f39f45d..43027a2 100644
+--- a/ocaml/xapi/xapi_vm_migrate.ml
++++ b/ocaml/xapi/xapi_vm_migrate.ml
+@@ -854,8 +854,131 @@ let vdi_filter __context allow_mirror vbd =
+     let vdi = Db.VBD.get_VDI ~__context ~self:vbd in
+     Some (get_vdi_mirror __context vm vdi do_mirror)
+ 
+-let vdi_copy_fun __context dbg vdi_map remote is_intra_pool remote_vdis so_far
+-    total_size copy vconf continuation =
++(* Does the VDI belong to a VM, or to dom0, other than [vm] and its snapshots? *)
++let is_shared ~__context ~vm vdi =
++  let own_vms = vm :: Db.VM.get_snapshots ~__context ~self:vm in
++  List.exists
++    (fun self -> not (List.mem (Db.VBD.get_VM ~__context ~self) own_vms))
++    (Db.VDI.get_VBDs ~__context ~self:vdi)
++
++(* Storage without a mirror can still take part when the VM is halted: nothing
++   writes to its disks, so a copy is enough. But not when a disk that moves
++   belongs to another VM too: that one can start and write, and would lose the
++   disk after the move. With a mirror on both sides nothing changes. *)
++let needs_mirror ~__context ~vm ~vdi_map ~remote =
++  let own_vms = vm :: Db.VM.get_snapshots ~__context ~self:vm in
++  let moves vdi =
++    List.assoc_opt vdi vdi_map <> Some (Db.VDI.get_SR ~__context ~self:vdi)
++  in
++  let moves_and_is_shared vbd =
++    (not (Db.VBD.get_empty ~__context ~self:vbd))
++    && Db.VBD.get_type ~__context ~self:vbd <> `CD
++    &&
++    let vdi = Db.VBD.get_VDI ~__context ~self:vbd in
++    moves vdi && is_shared ~__context ~vm vdi
++  in
++  let mirror_supported () =
++    try
++      assert_sr_support_operations ~__context ~vdi_map ~remote
++        ~local_ops:Smint.Feature.[Vdi_snapshot; Vdi_mirror]
++        ~remote_ops:Smint.Feature.[Vdi_snapshot; Vdi_mirror_in] ;
++      true
++    with
++    | Api_errors.Server_error (code, _)
++    when code = Api_errors.sr_does_not_support_migration
++    ->
++      false
++  in
++  (* The copy goes through the SMAPIv1 code, and assert_unchanged_since_copy
++     needs the content_id in the database: SMAPIv3 has neither *)
++  let uses_smapiv3 () =
++    let is_v3 sms sr_type =
++      List.exists
++        (fun (_, sm) ->
++          sm.API.sM_type = sr_type
++          && Version.String.ge sm.API.sM_required_api_version "5.0"
++        )
++        sms
++    in
++    let rpc = remote.rpc and session_id = remote.session in
++    let sms_here = Db.SM.get_all_records ~__context in
++    let sms_there = XenAPI.SM.get_all_records ~rpc ~session_id in
++    List.exists
++      (fun (vdi, sr) ->
++        moves vdi
++        && (Db.VDI.get_SR ~__context ~self:vdi
++            |> (fun self -> Db.SR.get_type ~__context ~self)
++            |> is_v3 sms_here
++           || is_v3 sms_there (XenAPI.SR.get_type ~rpc ~session_id ~self:sr)
++           )
++      )
++      vdi_map
++  in
++  Db.VM.get_power_state ~__context ~self:vm <> `Halted
++  || own_vms
++     |> List.concat_map (fun self -> Db.VM.get_VBDs ~__context ~self)
++     |> List.exists moves_and_is_shared
++  || mirror_supported ()
++  || uses_smapiv3 ()
++
++let raise_in_use vdi =
++  raise
++    Api_errors.(
++      Server_error (vdi_in_use, [Ref.string_of vdi; "VM.migrate_send"])
++    )
++
++let content_id other_config = List.assoc_opt "content_id" other_config
++
++(* Returns the content_id of a VDI that is about to be copied, or raises when
++   somebody else uses the VDI: they have a VBD from before they activate it for
++   writing, which removes the id, until after they deactivate it.
++   The SMAPIv1 code falls back to the location of a VDI without an id. That is
++   the same before and after its data changed, so such a VDI gets a random one.
++   It must not stay on a VDI that somebody writes to: snapshots with different
++   data would get the same id. *)
++let content_id_for_copy ~__context ~vm vdi =
++  if is_shared ~__context ~vm vdi then raise_in_use vdi ;
++  match Db.VDI.get_other_config ~__context ~self:vdi |> content_id with
++  | Some id ->
++      id
++  | None ->
++      let id = Uuidx.(to_string (make ())) in
++      Db.VDI.add_to_other_config ~__context ~self:vdi ~key:"content_id"
++        ~value:id ;
++      if is_shared ~__context ~vm vdi then (
++        Db.VDI.remove_from_other_config ~__context ~self:vdi ~key:"content_id" ;
++        raise_in_use vdi
++      ) ;
++      id
++
++(* The disks of a halted VM are copied one after the other, and nothing locks
++   them. [copied] has their content_ids from before the copy. Raises when
++   another VM got one of them, or when one was activated for writing since then:
++   that takes the content_id away from a VDI, and it gets another one. *)
++let assert_unchanged_since_copy ~__context ~vm ~remote ~copied mirror_records =
++  List.iter
++    (fun r ->
++      let self = r.mr_local_vdi_reference in
++      match List.assoc_opt self copied with
++      | None ->
++          ()
++      | Some id ->
++          let here = Db.VDI.get_other_config ~__context ~self |> content_id in
++          let there =
++            XenAPI.VDI.get_other_config ~rpc:remote.rpc
++              ~session_id:remote.session ~self:r.mr_remote_vdi_reference
++            |> content_id
++          in
++          if
++            here <> Some id || there <> Some id
++            || is_shared ~__context ~vm self
++          then
++            raise_in_use self
++    )
++    mirror_records
++
++let vdi_copy_fun ~vm ~disks_to_keep ~copied __context dbg vdi_map remote
++    is_intra_pool remote_vdis so_far total_size copy vconf continuation =
+   TaskHelper.exn_if_cancelling ~__context ;
+   let dest_sr_ref = List.assoc vconf.vdi vdi_map in
+   let dest_sr_uuid =
+@@ -1024,7 +1147,16 @@ let vdi_copy_fun __context dbg vdi_map remote is_intra_pool remote_vdis so_far
+   in
+   let mirror_to_remote new_dp =
+     let task =
+-      if not vconf.do_mirror then
++      if List.mem vconf.vdi disks_to_keep then (
++        (* Another VM may have got it while the disks before it were copied *)
++        let id = content_id_for_copy ~__context ~vm vconf.vdi in
++        copied := (vconf.vdi, id) :: !copied ;
++        (* Not DATA.copy: that destroys the copy and returns a snapshot of it,
++           which would become the disk of the VM *)
++        Storage_migrate.copy_and_keep ~dbg ~sr:vconf.sr ~vdi:vconf.location
++          ~vm:vconf.copy_vm ~url:remote.sm_url ~dest:dest_sr
++          ~verify_dest:is_intra_pool
++      ) else if not vconf.do_mirror then
+         SMAPI.DATA.copy dbg vconf.sr vconf.location vconf.copy_vm remote.sm_url
+           dest_sr is_intra_pool
+       else
+@@ -1278,7 +1410,8 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
+            ]
+          )
+       ) ;
+-  let vms_vdis = List.filter_map (vdi_filter __context true) vbds in
++  let mirror = needs_mirror ~__context ~vm ~vdi_map ~remote in
++  let vms_vdis = List.filter_map (vdi_filter __context mirror) vbds in
+   check_vdi_map ~__context vms_vdis vdi_map ;
+   let vif_map =
+     if is_intra_pool then
+@@ -1415,6 +1548,12 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
+   let queue_name = queue_of_vm ~__context ~self:vm in
+   let module XenopsAPI = (val make_client queue_name : XENOPS) in
+   let remote_vdis = ref [] in
++  let copied = ref [] in
++  (* The copies of the VM's own disks become its disks. Snapshots and suspend
++     images are copied as before. *)
++  let disks_to_keep =
++    if mirror then [] else List.map (fun vconf -> vconf.vdi) vms_vdis
++  in
+   let ha_always_run_reset =
+     (not is_intra_pool) && Db.VM.get_ha_always_run ~__context ~self:vm
+   in
+@@ -1445,11 +1584,15 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
+     let so_far = ref 0L in
+     let new_vm =
+       with_many
+-        (vdi_copy_fun __context dbg vdi_map remote is_intra_pool remote_vdis
+-           so_far total_size copy
++        (vdi_copy_fun ~vm ~disks_to_keep ~copied __context dbg vdi_map
++           remote is_intra_pool remote_vdis so_far total_size copy
+         )
+         all_vdis
+       @@ fun all_map ->
++      if not mirror then
++        assert_unchanged_since_copy ~__context ~vm ~remote
++          ~copied:!copied
++          all_map ;
+       let was_from vmap =
+         List.exists (fun vconf -> vconf.vdi = vmap.mr_local_vdi_reference)
+       in
+@@ -1808,12 +1951,16 @@ let assert_can_migrate ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~options
+   in
+   (* Check that all VDIs are mapped. *)
+   let vbds = Db.VM.get_VBDs ~__context ~self:vm in
+-  let vms_vdis = List.filter_map (vdi_filter __context true) vbds in
++  let mirror = needs_mirror ~__context ~vm ~vdi_map ~remote in
++  let vms_vdis = List.filter_map (vdi_filter __context mirror) vbds in
+   check_vdi_map ~__context vms_vdis vdi_map ;
+   (* operations required for migration *)
+-  let required_src_sr_operations = Smint.Feature.[Vdi_snapshot; Vdi_mirror] in
+-  let required_dst_sr_operations =
+-    Smint.Feature.[Vdi_snapshot; Vdi_mirror_in]
++  let required_src_sr_operations, required_dst_sr_operations =
++    let open Smint.Feature in
++    if mirror then
++      ([Vdi_snapshot; Vdi_mirror], [Vdi_snapshot; Vdi_mirror_in])
++    else
++      ([Vdi_snapshot], [Vdi_snapshot])
+   in
+   let host_from = Helpers.LocalObject source_host_ref in
+   ( match migration_type ~__context ~remote with

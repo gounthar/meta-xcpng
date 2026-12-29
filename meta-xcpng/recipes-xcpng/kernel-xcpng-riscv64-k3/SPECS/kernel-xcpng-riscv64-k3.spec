@@ -66,6 +66,7 @@ Patch15:  0016-media-spacemit-vpu_k3-report-errors-from-probe.patch
 Patch16:  0017-media-spacemit-vpu_k3-don-t-hang-when-the-driver-is-.patch
 Patch17:  0018-soc-spacemit-k3-pm_domain-don-t-use-freed-memory-at-.patch
 Patch18:  0019-media-spacemit-vpu_k3-don-t-offer-to-unbind-the-driv.patch
+Patch19:  0020-soc-spacemit-k3-pm_domain-protect-the-list-of-device.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -138,6 +139,7 @@ together, so that a host can go back to the one before.
 %patch -P 16 -p1
 %patch -P 17 -p1
 %patch -P 18 -p1
+%patch -P 19 -p1
 
 %build
 %{newer_binutils}
@@ -237,6 +239,7 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 - The video codec: its driver can't be unbound by hand any more, that hung or
   crashed the host
 - The K3's power domains: don't use freed memory when a driver goes away
+  or while another device in the domain uses it
 
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.18
 - The video codec: no endless wait when it powers up, and probe reports errors

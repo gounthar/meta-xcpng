@@ -1,0 +1,37 @@
+From 763efe48f20b964aa83c6b8b5ef6d81606298023 Mon Sep 17 00:00:00 2001
+From: Bruno <gounthar@gmail.com>
+Date: Sat, 5 Dec 2026 23:40:03 +0100
+Subject: [PATCH 2/2] qemu-options: allow the Xen options on RISC-V
+
+Signed-off-by: Bruno <gounthar@gmail.com>
+---
+ qemu-options.hx | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/qemu-options.hx b/qemu-options.hx
+index ab23f14d2..c92e8b5f4 100644
+--- a/qemu-options.hx
++++ b/qemu-options.hx
+@@ -4978,16 +4978,16 @@ ERST
+ 
+ DEF("xen-domid", HAS_ARG, QEMU_OPTION_xen_domid,
+     "-xen-domid id   specify xen guest domain id\n",
+-    QEMU_ARCH_ARM | QEMU_ARCH_I386)
++    QEMU_ARCH_ARM | QEMU_ARCH_I386 | QEMU_ARCH_RISCV)
+ DEF("xen-attach", 0, QEMU_OPTION_xen_attach,
+     "-xen-attach     attach to existing xen domain\n"
+     "                libxl will use this when starting QEMU\n",
+-    QEMU_ARCH_ARM | QEMU_ARCH_I386)
++    QEMU_ARCH_ARM | QEMU_ARCH_I386 | QEMU_ARCH_RISCV)
+ DEF("xen-domid-restrict", 0, QEMU_OPTION_xen_domid_restrict,
+     "-xen-domid-restrict     restrict set of available xen operations\n"
+     "                        to specified domain id. (Does not affect\n"
+     "                        xenpv machine type).\n",
+-    QEMU_ARCH_ARM | QEMU_ARCH_I386)
++    QEMU_ARCH_ARM | QEMU_ARCH_I386 | QEMU_ARCH_RISCV)
+ SRST
+ ``-xen-domid id``
+     Specify xen guest domain id (XEN only).
+-- 
+2.47.3
+

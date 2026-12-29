@@ -1,0 +1,169 @@
+From 71175561e8ca458cfc9dfcefec1d484b104e514c Mon Sep 17 00:00:00 2001
+From: Bruno <gounthar@gmail.com>
+Date: Sat, 5 Dec 2026 23:26:21 +0100
+Subject: [PATCH 1/2] hw/riscv: add a xenpvh machine for Xen on RISC-V
+
+Signed-off-by: Bruno <gounthar@gmail.com>
+---
+ hw/riscv/meson.build |  4 +++
+ hw/riscv/xen-pvh.c   | 79 ++++++++++++++++++++++++++++++++++++++++++++
+ hw/riscv/xen-stubs.c | 30 +++++++++++++++++
+ meson.build          |  4 +--
+ 4 files changed, 115 insertions(+), 2 deletions(-)
+ create mode 100644 hw/riscv/xen-pvh.c
+ create mode 100644 hw/riscv/xen-stubs.c
+
+diff --git a/hw/riscv/meson.build b/hw/riscv/meson.build
+index 2a8d5b136..01f266b2b 100644
+--- a/hw/riscv/meson.build
++++ b/hw/riscv/meson.build
+@@ -1,6 +1,10 @@
+ riscv_ss = ss.source_set()
+ riscv_ss.add(files('boot.c'))
+ riscv_ss.add(when: 'CONFIG_RISCV_NUMA', if_true: files('numa.c'))
++riscv_ss.add(when: 'CONFIG_XEN', if_true: files(
++  'xen-stubs.c',
++  'xen-pvh.c',
++))
+ riscv_ss.add(files('riscv_hart.c'))
+ riscv_ss.add(when: 'CONFIG_OPENTITAN', if_true: files('opentitan.c'))
+ riscv_ss.add(when: 'CONFIG_RISCV_VIRT', if_true: files('virt.c'))
+diff --git a/hw/riscv/xen-pvh.c b/hw/riscv/xen-pvh.c
+new file mode 100644
+index 000000000..cf5735663
+--- /dev/null
++++ b/hw/riscv/xen-pvh.c
+@@ -0,0 +1,79 @@
++/*
++ * QEMU RISC-V Xen PVH Machine
++ *
++ * A device-model-only machine: no vCPU is emulated. It maps the guest's RAM
++ * through the Xen mapcache, registers an IOREQ server and serves virtio-mmio
++ * devices at the slots libxl describes in the guest device tree.
++ *
++ * Modelled on hw/arm/xen-pvh.c.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "qemu/osdep.h"
++#include "qemu/error-report.h"
++#include "qapi/qapi-commands-migration.h"
++#include "hw/boards.h"
++#include "system/system.h"
++#include "hw/xen/xen-pvh-common.h"
++
++#define TYPE_XEN_RISCV  MACHINE_TYPE_NAME("xenpvh")
++
++/*
++ * Slot size of one virtio-mmio device, as in libxl_riscv.c
++ * (VIRTIO_MMIO_DEV_SIZE). libxl hands out slots and APLIC sources in order
++ * from GUEST_VIRTIO_MMIO_BASE and GUEST_VIRTIO_MMIO_IRQ_FIRST, one per
++ * virtio disk then one per generic virtio device.
++ */
++#define VIRTIO_MMIO_DEV_SIZE   0x200
++
++#define NR_VIRTIO_MMIO_DEVICES   \
++   (GUEST_VIRTIO_MMIO_IRQ_LAST - GUEST_VIRTIO_MMIO_IRQ_FIRST)
++
++/* Xen's public interface has no limit for RISC-V yet; any -smp up to this. */
++#define XEN_RISCV_MAX_VCPUS    128
++
++static void xen_riscv_instance_init(Object *obj)
++{
++    XenPVHMachineState *s = XEN_PVH_MACHINE(obj);
++
++    s->cfg.ram_low = (MemMapEntry) { GUEST_RAM0_BASE, GUEST_RAM0_SIZE };
++    s->cfg.ram_high = (MemMapEntry) { GUEST_RAM1_BASE, GUEST_RAM1_SIZE };
++
++    s->cfg.virtio_mmio_num = NR_VIRTIO_MMIO_DEVICES;
++    s->cfg.virtio_mmio_irq_base = GUEST_VIRTIO_MMIO_IRQ_FIRST;
++    s->cfg.virtio_mmio = (MemMapEntry) { GUEST_VIRTIO_MMIO_BASE,
++                                         VIRTIO_MMIO_DEV_SIZE };
++}
++
++static void xen_riscv_machine_class_init(ObjectClass *oc, const void *data)
++{
++    XenPVHMachineClass *xpc = XEN_PVH_MACHINE_CLASS(oc);
++    MachineClass *mc = MACHINE_CLASS(oc);
++
++    mc->desc = "Xen PVH RISC-V machine";
++    mc->max_cpus = XEN_RISCV_MAX_VCPUS;
++
++    /* Xen on RISC-V has no buffered IOREQs, as on Arm. */
++    xpc->handle_bufioreq = HVM_IOREQSRV_BUFIOREQ_OFF;
++
++    /* Only virtio-mmio for now: no PCI host bridge, no TPM. */
++    xpc->has_virtio_mmio = true;
++
++    xen_pvh_class_setup_common_props(xpc);
++}
++
++static const TypeInfo xen_riscv_machine_type = {
++    .name = TYPE_XEN_RISCV,
++    .parent = TYPE_XEN_PVH_MACHINE,
++    .class_init = xen_riscv_machine_class_init,
++    .instance_size = sizeof(XenPVHMachineState),
++    .instance_init = xen_riscv_instance_init,
++};
++
++static void xen_riscv_machine_register_types(void)
++{
++    type_register_static(&xen_riscv_machine_type);
++}
++
++type_init(xen_riscv_machine_register_types)
+diff --git a/hw/riscv/xen-stubs.c b/hw/riscv/xen-stubs.c
+new file mode 100644
+index 000000000..613f2c88b
+--- /dev/null
++++ b/hw/riscv/xen-stubs.c
+@@ -0,0 +1,30 @@
++/*
++ * Stubs for unimplemented Xen functions for RISC-V.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "qemu/osdep.h"
++#include "qapi/qapi-commands-migration.h"
++#include "system/xen.h"
++#include "hw/hw.h"
++#include "hw/xen/xen-hvm-common.h"
++#include "hw/xen/arch_hvm.h"
++
++void arch_handle_ioreq(XenIOState *state, ioreq_t *req)
++{
++    hw_error("Invalid ioreq type 0x%x\n", req->type);
++}
++
++void arch_xen_set_memory(XenIOState *state, MemoryRegionSection *section,
++                         bool add)
++{
++}
++
++void xen_hvm_modified_memory(ram_addr_t start, ram_addr_t length)
++{
++}
++
++void qmp_xen_set_global_dirty_log(bool enable, Error **errp)
++{
++}
+diff --git a/meson.build b/meson.build
+index a2ff277ed..6311ba15c 100644
+--- a/meson.build
++++ b/meson.build
+@@ -321,8 +321,8 @@ elif cpu == 'aarch64'
+   # i386 emulator provides xenpv machine type for multiple architectures
+   xen_targets = ['i386-softmmu', 'x86_64-softmmu', 'aarch64-softmmu']
+ elif cpu == 'riscv64'
+-  # i386 emulator provides xenpv machine type for multiple architectures
+-  xen_targets = ['i386-softmmu']
++  # i386 provides the xenpv machine (PV backends), riscv64 the xenpvh one
++  xen_targets = ['i386-softmmu', 'riscv64-softmmu']
+ else
+   xen_targets = []
+ endif
+-- 
+2.47.3
+

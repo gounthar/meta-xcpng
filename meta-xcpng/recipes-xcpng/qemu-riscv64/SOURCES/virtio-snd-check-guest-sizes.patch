@@ -1,0 +1,211 @@
+virtio-snd: check the sizes that the guest gives
+
+Adapted to 10.1.0 from these commits of upstream QEMU, by Manos Pitsidianakis
+and Volker Ruemelin:
+
+  7994203bb1b8 virtio-snd: tighten read amount in in_cb
+  bdac94e9cfdf virtio-snd: check rx buffer descriptor size
+  61679d7dcfa2 virtio-snd: handle 5.14.6.2 for PCM_INFO properly
+  0d9843799c7e virtio-snd: don't allocate pcm_info zero-count buf
+  259b58e68ed9 virtio-snd: cap maximum buffer_bytes to half a GiB
+  9a0f03f81575 virtio-snd: period_bytes divides buffer_bytes
+  75d28444c752 hw/audio/virtio-sound: free all stream buffers on reset
+
+Different from upstream: the limit is 4 MiB instead of 500, because a RISC-V
+dom0 is small. A period of 0 is refused before the division. The size of an rx
+buffer is kept in the buffer. A reset also stops the streams and unmaps the
+buffers.
+
+--- a/hw/audio/virtio-snd.c
++++ b/hw/audio/virtio-snd.c
+@@ -17,6 +17,7 @@
+ 
+ #include "qemu/osdep.h"
+ #include "qemu/iov.h"
++#include "qemu/units.h"
+ #include "qemu/log.h"
+ #include "qemu/error-report.h"
+ #include "qemu/lockable.h"
+@@ -26,6 +27,9 @@
+ #include "hw/audio/virtio-snd.h"
+ 
+ #define VIRTIO_SOUND_VM_VERSION 1
++/* Upstream: 500 MiB. 4 MiB are more than 1 s of 32-bit stereo at 384 kHz. */
++#define MAX_BUFFER_MIB 4
++
+ #define VIRTIO_SOUND_JACK_DEFAULT 0
+ #define VIRTIO_SOUND_STREAM_DEFAULT 2
+ #define VIRTIO_SOUND_CHMAP_DEFAULT 0
+@@ -156,7 +160,7 @@
+ static void virtio_snd_handle_pcm_info(VirtIOSound *s,
+                                        virtio_snd_ctrl_command *cmd)
+ {
+-    uint32_t stream_id, start_id, count, size;
++    uint32_t stream_id, start_id, count, size, tmp;
+     virtio_snd_pcm_info val;
+     virtio_snd_query_info req;
+     VirtIOSoundPCMStream *stream = NULL;
+@@ -182,8 +186,18 @@
+     count = le32_to_cpu(req.count);
+     size = le32_to_cpu(req.size);
+ 
+-    if (iov_size(cmd->elem->in_sg, cmd->elem->in_num) <
+-        sizeof(virtio_snd_hdr) + size * count) {
++    if (!g_uint_checked_add(&tmp, start_id, count)
++        || tmp > s->snd_conf.streams) {
++        error_report("pcm info: start_id + count is greater than the total "
++                     "number of streams, got: start_id = %u, count = %u",
++                     start_id, count);
++        cmd->resp.code = cpu_to_le32(VIRTIO_SND_S_BAD_MSG);
++        return;
++    }
++
++    if (!g_uint_checked_mul(&tmp, size, count)
++        || !g_uint_checked_add(&tmp, tmp, sizeof(virtio_snd_hdr))
++        || iov_size(cmd->elem->in_sg, cmd->elem->in_num) < tmp) {
+         /*
+          * TODO: do we need to set DEVICE_NEEDS_RESET?
+          */
+@@ -194,6 +208,12 @@
+         return;
+     }
+ 
++    if (count == 0) {
++        cmd->payload_size = 0;
++        cmd->resp.code = cpu_to_le32(VIRTIO_SND_S_OK);
++        return;
++    }
++
+     pcm_info = g_new0(virtio_snd_pcm_info, count);
+     for (uint32_t i = 0; i < count; i++) {
+         stream_id = i + start_id;
+@@ -268,6 +288,20 @@
+         return cpu_to_le32(VIRTIO_SND_S_NOT_SUPP);
+     }
+ 
++    if (le32_to_cpu(params->buffer_bytes) > MAX_BUFFER_MIB * MiB) {
++        error_report("virtio-snd: buffer_bytes %"PRIu32" is over %d MiB",
++                     le32_to_cpu(params->buffer_bytes), MAX_BUFFER_MIB);
++        return cpu_to_le32(VIRTIO_SND_S_BAD_MSG);
++    }
++    if (!params->period_bytes
++        || le32_to_cpu(params->buffer_bytes)
++           % le32_to_cpu(params->period_bytes) != 0) {
++        error_report("virtio-snd: period_bytes %"PRIu32" must be a divider of "
++                     "buffer_bytes %"PRIu32, le32_to_cpu(params->period_bytes),
++                     le32_to_cpu(params->buffer_bytes));
++        return cpu_to_le32(VIRTIO_SND_S_BAD_MSG);
++    }
++
+     st_params->buffer_bytes = le32_to_cpu(params->buffer_bytes);
+     st_params->period_bytes = le32_to_cpu(params->period_bytes);
+     st_params->features = le32_to_cpu(params->features);
+@@ -892,6 +926,7 @@
+ 
+         WITH_QEMU_LOCK_GUARD(&stream->queue_mutex) {
+             size = iov_size(elem->out_sg, elem->out_num) - msg_sz;
++            size = MIN(stream->params.buffer_bytes, size);
+ 
+             buffer = g_malloc0(sizeof(VirtIOSoundPCMBuffer) + size);
+             buffer->elem = elem;
+@@ -967,17 +1002,21 @@
+         }
+ 
+         stream = vsnd->pcm->streams[stream_id];
+-        if (stream == NULL || stream->info.direction != VIRTIO_SND_D_INPUT) {
++        size = iov_size(elem->in_sg, elem->in_num);
++        if (stream == NULL
++            || stream->info.direction != VIRTIO_SND_D_INPUT
++            || size < sizeof(virtio_snd_pcm_status)) {
+             goto rx_err;
+         }
++        size -= sizeof(virtio_snd_pcm_status);
++        size = MIN(stream->params.buffer_bytes, size);
+         WITH_QEMU_LOCK_GUARD(&stream->queue_mutex) {
+-            size = iov_size(elem->in_sg, elem->in_num) -
+-                sizeof(virtio_snd_pcm_status);
+             buffer = g_malloc0(sizeof(VirtIOSoundPCMBuffer) + size);
+             buffer->elem = elem;
+             buffer->vq = vq;
+             buffer->size = 0;
+             buffer->offset = 0;
++            buffer->capacity = size;
+             QSIMPLEQ_INSERT_TAIL(&stream->queue, buffer, entry);
+         }
+         continue;
+@@ -1238,7 +1277,7 @@
+ {
+     VirtIOSoundPCMStream *stream = data;
+     VirtIOSoundPCMBuffer *buffer;
+-    size_t size, max_size;
++    size_t size, max_size, to_read;
+ 
+     WITH_QEMU_LOCK_GUARD(&stream->queue_mutex) {
+         while (!QSIMPLEQ_EMPTY(&stream->queue)) {
+@@ -1252,16 +1291,18 @@
+                 continue;
+             }
+ 
+-            max_size = iov_size(buffer->elem->in_sg, buffer->elem->in_num);
++            max_size = buffer->capacity;
+             for (;;) {
+                 if (buffer->size >= max_size) {
+                     return_rx_buffer(stream, buffer);
+                     break;
+                 }
++                to_read = stream->params.period_bytes - buffer->size;
++                to_read = MIN(to_read, available);
++                to_read = MIN(to_read, max_size - buffer->size);
+                 size = AUD_read(stream->voice.in,
+-                        buffer->data + buffer->size,
+-                        MIN(available, (stream->params.period_bytes -
+-                                        buffer->size)));
++                                buffer->data + buffer->size,
++                                to_read);
+                 if (!size) {
+                     available = 0;
+                     break;
+@@ -1359,6 +1400,32 @@
+             virtio_snd_ctrl_cmd_free(cmd);
+         }
+     }
++
++    /*
++     * The queues start again from zero after a reset, so give back the buffers
++     * of the streams without an answer in the ring.
++     */
++    for (uint32_t i = 0; i < vsnd->snd_conf.streams; i++) {
++        VirtIOSoundPCMStream *stream = virtio_snd_pcm_get_stream(vsnd, i);
++        VirtIOSoundPCMBuffer *buffer;
++
++        if (!stream) {
++            continue;
++        }
++        if (stream->info.direction == VIRTIO_SND_D_OUTPUT) {
++            AUD_set_active_out(stream->voice.out, false);
++        } else {
++            AUD_set_active_in(stream->voice.in, false);
++        }
++        WITH_QEMU_LOCK_GUARD(&stream->queue_mutex) {
++            stream->active = false;
++            while ((buffer = QSIMPLEQ_FIRST(&stream->queue))) {
++                QSIMPLEQ_REMOVE_HEAD(&stream->queue, entry);
++                virtqueue_detach_element(buffer->vq, buffer->elem, 0);
++                virtio_snd_pcm_buffer_free(buffer);
++            }
++        }
++    }
+ }
+ 
+ static void virtio_snd_class_init(ObjectClass *klass, const void *data)
+--- a/include/hw/audio/virtio-snd.h
++++ b/include/hw/audio/virtio-snd.h
+@@ -111,6 +111,8 @@
+      * `data`. If `offset == size` then there are no unused data left.
+      */
+     uint64_t offset;
++    /* RX: the size of `data` */
++    size_t capacity;
+     /* Used for the TX queue for lazy I/O copy from `elem` */
+     bool populated;
+     /*

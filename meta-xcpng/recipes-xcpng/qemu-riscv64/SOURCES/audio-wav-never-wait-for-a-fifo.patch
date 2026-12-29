@@ -1,0 +1,99 @@
+audio/wav: never wait for the reader of a FIFO
+
+The wav output writes in QEMU's main loop, which also answers the accesses of
+the VM to its devices. With a FIFO as the path, a reader which is missing or
+too slow stopped the VM. Open a FIFO without waiting, and drop the sound which
+does not fit. Ordinary files are written as before.
+
+Not in upstream QEMU on 2026-12-27.
+
+--- a/audio/wavaudio.c
++++ b/audio/wavaudio.c
+@@ -35,17 +35,44 @@
+ typedef struct WAVVoiceOut {
+     HWVoiceOut hw;
+     FILE *f;
++    int fifo;                   /* instead of f if the path is a FIFO, or -1 */
+     RateCtl rate;
+     int total_samples;
+ } WAVVoiceOut;
+ 
++/*
++ * Never wait for the reader of a FIFO: this runs in the main loop, which also
++ * answers the guest. What does not fit is lost. A write of at most PIPE_BUF
++ * bytes is done whole or not at all, so the reader never gets half a frame.
++ */
++static void wav_write_fifo(WAVVoiceOut *wav, const uint8_t *buf, size_t len)
++{
++    size_t max = QEMU_ALIGN_DOWN(PIPE_BUF, wav->hw.info.bytes_per_frame);
++
++    while (len) {
++        size_t n = MIN(len, max);
++
++        if (RETRY_ON_EINTR(write(wav->fifo, buf, n)) < 0) {
++            if (errno != EAGAIN) {
++                dolog("wav_write_fifo: write failed\nReason: %s\n",
++                      strerror(errno));
++            }
++            return;
++        }
++        buf += n;
++        len -= n;
++    }
++}
++
+ static size_t wav_write_out(HWVoiceOut *hw, void *buf, size_t len)
+ {
+     WAVVoiceOut *wav = (WAVVoiceOut *) hw;
+     int64_t bytes = audio_rate_get_bytes(&wav->rate, &hw->info, len);
+     assert(bytes % hw->info.bytes_per_frame == 0);
+ 
+-    if (bytes && fwrite(buf, bytes, 1, wav->f) != 1) {
++    if (wav->fifo >= 0) {
++        wav_write_fifo(wav, buf, bytes);
++    } else if (bytes && fwrite(buf, bytes, 1, wav->f) != 1) {
+         dolog("wav_write_out: fwrite of %" PRId64 " bytes failed\nReason: %s\n",
+               bytes, strerror(errno));
+     }
+@@ -79,6 +106,7 @@
+     AudiodevWavOptions *wopts = &dev->u.wav;
+     struct audsettings wav_as = audiodev_to_audsettings(dev->u.wav.out);
+     const char *wav_path = wopts->path ?: "qemu.wav";
++    struct stat st;
+ 
+     stereo = wav_as.nchannels == 2;
+     switch (wav_as.fmt) {
+@@ -116,6 +144,20 @@
+     le_store (hdr + 28, hw->info.freq << (bits16 + stereo), 4);
+     le_store (hdr + 32, 1 << (bits16 + stereo), 2);
+ 
++    wav->fifo = -1;
++    if (stat(wav_path, &st) == 0 && S_ISFIFO(st.st_mode)) {
++        /* O_RDWR: opens without a reader, and no SIGPIPE when it goes away */
++        wav->fifo = qemu_open_old(wav_path, O_RDWR | O_NONBLOCK);
++        if (wav->fifo < 0) {
++            dolog("Failed to open FIFO `%s'\nReason: %s\n",
++                  wav_path, strerror(errno));
++            return -1;
++        }
++        wav_write_fifo(wav, hdr, sizeof(hdr));
++        audio_rate_start(&wav->rate);
++        return 0;
++    }
++
+     wav->f = fopen(wav_path, "wb");
+     if (!wav->f) {
+         dolog ("Failed to open wave file `%s'\nReason: %s\n",
+@@ -141,6 +183,12 @@
+     uint32_t datalen = wav->total_samples * hw->info.bytes_per_frame;
+     uint32_t rifflen = datalen + 36;
+ 
++    if (wav->fifo >= 0) {
++        close(wav->fifo);
++        wav->fifo = -1;
++        return;
++    }
++
+     if (!wav->f) {
+         return;
+     }

@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 19
+%global pkgrel 20
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -236,6 +236,12 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.20
+- Destroying a big VM no longer blocks a CPU of dom0: full preemption is on,
+  and Linux can interrupt the long call to Xen. preempt=none on the kernel's
+  command line goes back
+- Report a CPU that hangs in the kernel (soft lockup detector, it only logs)
+
 * Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.19
 - A program with access to the grant device can no longer stop the host by
   making the kernel write to a page that is mapped read-only

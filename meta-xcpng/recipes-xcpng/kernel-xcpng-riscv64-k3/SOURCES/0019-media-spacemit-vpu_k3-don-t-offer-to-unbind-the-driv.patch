@@ -1,0 +1,36 @@
+From b7bbb0c0835584178891e23fb84db11617aa8a60 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 18:49:32 +0100
+Subject: [PATCH 19/19] media: spacemit: vpu_k3: don't offer to unbind the
+ driver in sysfs
+
+The driver can't be removed while a program uses the codec: it frees its
+data without waiting for the open files. An unbind during a decode on a
+K3 ended with a NULL pointer dereference in debugfs_remove(), when the
+program closed the device. After that the host needed a power cycle.
+
+Set suppress_bind_attrs. As a module, the driver can still be unloaded,
+because that is refused while the device is open.
+
+Fixes: a67c25ef697d ("media: vpu: add vpu driver for K3")
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
+index 185eb9ad432a..7e733e59ee7e 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
++++ b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
+@@ -660,6 +660,8 @@ static struct platform_driver mvx_dev_driver = {
+ 		.name           = MVX_DEV_NAME,
+ 		.owner          = THIS_MODULE,
+ 		.of_match_table = mvx_dev_match_table,
++		/* An unbind doesn't wait for open files. */
++		.suppress_bind_attrs = true,
+ #ifdef CONFIG_PM
+ 		.pm             = &mvx_dev_pm_ops
+ #endif /* CONFIG_PM */
+-- 
+2.47.3
+

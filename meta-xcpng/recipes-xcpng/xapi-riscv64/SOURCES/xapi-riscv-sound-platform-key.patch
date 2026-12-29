@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sun, 27 Dec 2026 23:03:11 +0100
+Subject: [PATCH] xapi: accept platform:sound, as a boolean only
+
+xenopsd reads this key to give a RISC-V VM a sound card. Refuse to start
+a VM with any other value, as for nested-virt, and keep the key when
+unknown keys are filtered out. It must stay a boolean: a path or a driver
+name would let a VM admin choose what a QEMU in dom0 opens.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/tests/test_platformdata.ml | 47 +++++++++++++++++++++++++++++++-
+ ocaml/xapi/vm_platform.ml        | 26 +++++++++++-------
+ 2 files changed, 62 insertions(+), 11 deletions(-)
+
+diff --git a/ocaml/tests/test_platformdata.ml b/ocaml/tests/test_platformdata.ml
+index f5d591a..8605437 100644
+--- a/ocaml/tests/test_platformdata.ml
++++ b/ocaml/tests/test_platformdata.ml
+@@ -348,9 +348,54 @@ module SanityCheck = Generic.MakeStateless (struct
+       ]
+ end)
+ 
++module Sound = struct
++  let check value ok =
++    let test () =
++      let __context = Test_common.make_test_database () in
++      let check () =
++        Vm_platform.check_restricted_flags ~__context [("sound", value)]
++      in
++      if ok then
++        check ()
++      else
++        Alcotest.check_raises "refused"
++          Api_errors.(
++            Server_error (invalid_value, ["platform:sound"; value])
++          )
++          check
++    in
++    (Printf.sprintf "platform:sound=%S" value, `Quick, test)
++
++  let test_filter () =
++    let platformdata =
++      Vm_platform.sanity_check
++        ~platformdata:[("sound", "true"); ("nonsense", "abc")]
++        ~firmware:Xenops_types.Vm.Bios ~vcpu_max:0L ~vcpu_at_startup:0L
++        ~domain_type:`pvh ~filter_out_unknowns:true
++    in
++    Alcotest.(check (option string))
++      "sound is a known key" (Some "true")
++      (List.assoc_opt "sound" platformdata) ;
++    Alcotest.(check (option string))
++      "nonsense is not" None
++      (List.assoc_opt "nonsense" platformdata)
++
++  let tests =
++    [
++      check "true" true
++    ; check "false" true
++    ; check "1" true
++    ; check "maybe" false
++    ; check "" false
++    ; check "/etc/passwd" false
++    ; ("platform:sound passes the filter", `Quick, test_filter)
++    ]
++end
++
+ let tests =
+   [
+     ( "platform_data"
+-    , List.concat [Key_values.tests; Licensing.tests; SanityCheck.tests]
++    , List.concat
++        [Key_values.tests; Licensing.tests; SanityCheck.tests; Sound.tests]
+     )
+   ]
+diff --git a/ocaml/xapi/vm_platform.ml b/ocaml/xapi/vm_platform.ml
+index a2ea851..0f69b25 100644
+--- a/ocaml/xapi/vm_platform.ml
++++ b/ocaml/xapi/vm_platform.ml
+@@ -61,6 +61,10 @@ let featureset = "featureset"
+ 
+ let nested_virt = "nested-virt"
+ 
++(* a virtual sound card, for RISC-V VMs. A boolean on purpose: never let a VM
++   admin choose a path or a driver of the QEMU that serves it. *)
++let sound = "sound"
++
+ let vcpu_unrestricted = "vcpu-unrestricted"
+ 
+ let tpm_version = "tpm_version"
+@@ -105,6 +109,7 @@ let filtered_flags =
+   ; vga
+   ; featureset
+   ; nested_virt
++  ; sound
+   ; vcpu_unrestricted
+   ]
+ 
+@@ -248,16 +253,17 @@ let sanity_check ~platformdata ~firmware ~vcpu_max ~vcpu_at_startup:_
+   platformdata
+ 
+ let check_restricted_flags ~__context platform =
+-  if not (is_valid ~key:nested_virt ~platformdata:platform) then
+-    raise
+-      (Api_errors.Server_error
+-         ( Api_errors.invalid_value
+-         , [
+-             Printf.sprintf "platform:%s" nested_virt
+-           ; List.assoc nested_virt platform
+-           ]
+-         )
+-      ) ;
++  List.iter
++    (fun key ->
++      if not (is_valid ~key ~platformdata:platform) then
++        raise
++          (Api_errors.Server_error
++             ( Api_errors.invalid_value
++             , [Printf.sprintf "platform:%s" key; List.assoc key platform]
++             )
++          )
++    )
++    [nested_virt; sound] ;
+   if is_true ~key:nested_virt ~platformdata:platform ~default:false then
+     Pool_features.assert_enabled ~__context ~f:Features.Nested_virt
+ 

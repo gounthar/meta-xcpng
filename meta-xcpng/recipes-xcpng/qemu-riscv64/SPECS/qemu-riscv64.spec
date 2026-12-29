@@ -1,4 +1,4 @@
-# riscv64 build of XCP-ng's QEMU, used only as a Xen PV backend for the
+# riscv64 build of XCP-ng's QEMU. The main package is only a Xen PV backend for the
 # graphical console (gounthar/xcpng-riscv64 #82, #92): qemu-system-i386
 # -machine xenpv -vga xenfb, started by xenopsd for VMs with platform:vfb.
 # Taken from xcp-ng-rpms/qemu branch jvr/9-arm (a42805c, Julian Vetter's
@@ -27,7 +27,7 @@ Version: 10.1.0
 # riscv64: the date orders rebuilds; 20261130 = rebuilt against Xen 4.23
 # (xen-riscv64 83bc08b23d, libxenctrl.so.4.23). The +bN suffix alone is not
 # enough: it counts per build tree and restarted at +b0 on a new host.
-Release: %{?xsrel}.15.riscv64.20261207%{?dist}
+Release: %{?xsrel}.19.riscv64.20261207%{?dist}
 ExclusiveArch: riscv64
 License: GPL
 # Requires: xcp-clipboardd (not built for riscv64; only HVM VNC uses it)
@@ -113,6 +113,18 @@ Patch1003: xenpv-placeholder-console.patch
 Patch1004: xen-riscv64-host.patch
 Patch1005: xen-riscv64-interface.patch
 Patch1006: xen-legacy-backend-own-domid.patch
+# the xenpvh machine: virtio-mmio devices for a VM (package qemu-xenpvh)
+Patch1007: xen-riscv64-interface-ioreq.patch
+Patch1008: hw-riscv-xenpvh-machine.patch
+Patch1009: qemu-options-xen-riscv.patch
+Patch1010: hw-riscv-xenpvh-xcpng.patch
+# upstream fixes for the sound card
+Patch1011: virtio-snd-check-guest-sizes.patch
+# sound for a reader which may be missing or slow
+Patch1013: audio-wav-never-wait-for-a-fifo.patch
+# an error instead of a VM which stops at once
+Patch1014: xen-say-when-grants-cannot-be-limited.patch
+Patch1012: virtio-snd-answer-short-requests.patch
 
 BuildRequires: python3-devel
 BuildRequires: libaio-devel
@@ -124,6 +136,8 @@ BuildRequires: xen-dom0-libs-devel
 # xen-libs-devel is a Provides of xen-dom0-libs-devel, which BitBake cannot see
 BuildRequires: libseccomp-devel
 BuildRequires: ninja-build
+# only for the xenpvh build: the RISC-V target needs it
+BuildRequires: libfdt-devel
 %if %{with_asan} == 0
 # BuildRequires: jemalloc-devel (not in Kitten riscv64)
 %else
@@ -137,6 +151,34 @@ BuildRequires: gcc
 %description
 This package contains Qemu.
 
+%package xenpvh
+Summary: QEMU that emulates virtio devices for a RISC-V VM on Xen
+# This QEMU refuses to run when the kernel cannot limit its grants to one VM.
+# Not a Conflicts: a host keeps older kernels next to the new one.
+Requires: (kernel-xcpng-riscv64-core >= 6.18.0-0.riscv64.20261011.gite42e2d799.18 if kernel-xcpng-riscv64-core)
+Requires: (kernel-xcpng-riscv64-k3-core >= 6.18.3-0.k3.20261225.gitc3471ddafd4d.13 if kernel-xcpng-riscv64-k3-core)
+
+%description xenpvh
+A second QEMU, for the devices that a RISC-V VM sees as virtio-mmio: for now
+a sound card. It runs in dom0 next to the VM's main QEMU. Experimental.
+
+xenopsd-xc starts it for a VM with platform:sound=true. That needs Xen release
+22 and a dom0 kernel with a limit for the grant device (release 19 of
+kernel-xcpng-riscv64, 14 of kernel-xcpng-riscv64-k3).
+
+By hand, with Xen release 19 or later, the VM's configuration for xl needs:
+  virtio = [ 'type=virtio,device19,transport=mmio,grant_usage=1' ]
+Create the VM paused, start this QEMU, then unpause the VM:
+  qemu-system-riscv64 -machine xenpvh -xen-domid ID -xen-attach -m MIB \
+    -nic none -display none -monitor none -serial none -no-shutdown \
+    -global virtio-mmio.force-legacy=false -audiodev wav,id=a0,path=FILE \
+    -device virtio-sound-device,audiodev=a0,streams=1,iommu_platform=on \
+    -daemonize -pidfile PIDFILE
+
+End this QEMU yourself, after the VM: Xen stops a VM that uses a device whose
+QEMU is gone. Don't suspend or migrate a VM with such a device: Xen saves it,
+but refuses to restore it, and what was running in it is lost.
+
 %prep
 %autosetup -p1
 %{?_cov_prepare}
@@ -145,6 +187,26 @@ This package contains Qemu.
 tar xzf %{SOURCE2}
 
 %build
+# The xenpvh machine, in its own directory. TCG stays in: the RISC-V target
+# doesn't build without it, although the VM's code never runs here.
+# Built first because it is the smaller one.
+mkdir build-xenpvh
+pushd build-xenpvh
+../configure --cc=gcc --cxx=/dev/null --enable-xen --target-list=riscv64-softmmu \
+    --prefix=%{_prefix} --bindir=%{_libdir}/xen/bin --datadir=%{_datarootdir} \
+    --localstatedir=%{_localstatedir} --libexecdir=%{_libexecdir} --sysconfdir=%{_sysconfdir} \
+    --enable-werror --enable-trace-backends=log --without-default-devices \
+    --disable-kvm --disable-docs --disable-guest-agent --disable-tools \
+    --disable-sdl --disable-gtk --disable-curses --disable-vnc \
+    --disable-curl --disable-bzip2 --disable-lzo --disable-zstd \
+    --disable-gnutls --disable-nettle --disable-gcrypt \
+    --disable-vhost-net --disable-vhost-user --disable-virtfs --disable-slirp \
+    --disable-replication --disable-libusb --disable-libudev --disable-capstone \
+    --disable-linux-io-uring --audio-drv-list= --disable-dbus-display \
+    --disable-strip --disable-download --enable-seccomp
+ninja %{?_smp_mflags} qemu-system-riscv64
+popd
+
 %if %{with_asan}
 extra_configure_argument+=('--enable-sanitizers')
 extra_configure_argument+=('--enable-debug')
@@ -188,6 +250,8 @@ rm -rf %{buildroot}/usr/include %{buildroot}%{_libdir}/pkgconfig %{buildroot}%{_
 rm -rf %{buildroot}/usr/share/icons/
 rm -rf %{buildroot}/usr/share/applications/
 
+%{__install} -m 755 build-xenpvh/qemu-system-riscv64 %{buildroot}%{_libdir}/xen/bin/
+
 # QMP scripts
 %{__install} -d -m 755 %{buildroot}%{python3_sitelib}/
 cp -r python/qemu %{buildroot}%{python3_sitelib}/
@@ -196,13 +260,32 @@ cp -r scripts/qmp %{buildroot}%{_datarootdir}/qemu
 
 %files
 %{_libdir}/xen/bin
+%exclude %{_libdir}/xen/bin/qemu-system-riscv64
 %{_datarootdir}/qemu
 %{_libexecdir}/*
 %{python3_sitelib}/qemu
 
+%files xenpvh
+%{_libdir}/xen/bin/qemu-system-riscv64
+
 %{?_cov_results_package}
 
 %changelog
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.19
+- Answer control requests to a sound card that are too short
+
+* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.18
+- qemu-xenpvh asks for a kernel that can limit grants to one VM
+
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.17
+- New package qemu-xenpvh: a second QEMU that emulates virtio-mmio devices
+  for a RISC-V VM, for now a sound card. The existing QEMU keeps its options
+- Take over upstream's fixes for a guest that gives a sound card bad sizes or
+  resets it again and again
+- The wav sound output drops sound instead of waiting for the reader of a FIFO
+- Refuse to start, with an error, when the kernel or libxengnttab cannot limit
+  the grant device of qemu-xenpvh to its own VM
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com>
 - Rebuild against Xen 4.23.0-0.riscv64.20261226.14
 

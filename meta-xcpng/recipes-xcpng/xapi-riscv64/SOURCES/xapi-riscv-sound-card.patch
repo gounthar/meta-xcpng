@@ -1,0 +1,344 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sun, 27 Dec 2026 23:03:10 +0100
+Subject: [PATCH] xenopsd: run a virtual sound card for RISC-V VMs
+
+With platform:sound=true, start one QEMU for the VM before it runs. It
+serves a virtio-mmio sound card, which xenguest describes in the device
+tree, and writes the sound to the FIFO /var/run/xen/sound-<domid>. It uses
+grants and is limited to that VM.
+
+A VM that touches the card while no QEMU serves it hangs or crashes. So a
+QEMU that does not start fails the start of the VM, QEMU is stopped only
+after the domain is destroyed, and a VM whose QEMU ends is shut down with
+the reason crash. xenopsd sees the end by waiting for QEMU's lock on its
+pid file, which also works for a QEMU started before xenopsd restarted.
+
+The state of the card cannot be saved: refuse suspend and migration, also
+when they are forced.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xenopsd/xc/domain.ml            |   5 ++
+ ocaml/xenopsd/xc/service.ml           | 123 ++++++++++++++++++++++++++
+ ocaml/xenopsd/xc/service.mli          |  19 ++++
+ ocaml/xenopsd/xc/xc_resources.ml      |   7 ++
+ ocaml/xenopsd/xc/xenops_server_xen.ml |  66 +++++++++++++-
+ 5 files changed, 218 insertions(+), 2 deletions(-)
+
+diff --git a/ocaml/xenopsd/xc/domain.ml b/ocaml/xenopsd/xc/domain.ml
+index 3658b23..2715a2c 100644
+--- a/ocaml/xenopsd/xc/domain.ml
++++ b/ocaml/xenopsd/xc/domain.ml
+@@ -901,6 +901,11 @@ let destroy (task : Xenops_task.task_handle) ~xc ~xs ~qemu_domid ~vtpm ~dm domid
+   log_exn_continue "Error stoping PV qemu, already dead ?"
+     (fun () -> Service.PV_Qemu.stop ~xs domid)
+     () ;
++  (* Only after domain_destroy: a guest whose device model is gone hangs or
++     crashes at its next access to a device. *)
++  log_exn_continue "Error stopping virtio qemu, already dead ?"
++    (fun () -> Service.Virtio_Qemu.stop ~xs domid)
++    () ;
+   (* Forcibly shutdown every backend *)
+   List.iter
+     (fun device ->
+diff --git a/ocaml/xenopsd/xc/service.ml b/ocaml/xenopsd/xc/service.ml
+index 7a1983b..68add49 100644
+--- a/ocaml/xenopsd/xc/service.ml
++++ b/ocaml/xenopsd/xc/service.ml
+@@ -1050,3 +1050,126 @@ module PV_Qemu = struct
+         Unixext.unlink_safe (vnc_socket_path domid)
+     )
+ end
++
++(* The virtio-mmio devices of a RISC-V VM, today only a sound card. One QEMU
++   per VM has to serve all of them: it registers every virtio-mmio slot of the
++   VM with Xen, so a second one would not get any. *)
++module Virtio_Qemu = struct
++  let name = "virtio-qemu"
++
++  let pidfile_path = pidfile_path_tmpfs name
++
++  let sound_path domid =
++    Printf.sprintf "%s/sound-%d" Device_common.var_run_xen_path domid
++
++  module D = DaemonMgmt (struct
++    let name = name
++
++    let pid_location = Pid.File pidfile_path
++
++    let expected_cmdline_items ~domid = [Printf.sprintf "virtio-qemu-%d" domid]
++  end)
++
++  let is_running = D.is_running
++
++  let args ~memory_mib domid =
++    [
++      "-xen-domid"
++    ; string_of_int domid
++    ; "-xen-attach"
++    ; "-xen-domid-restrict"
++    ; "-no-shutdown"
++    ; "-name"
++    ; Printf.sprintf "virtio-qemu-%d" domid
++    ; "-machine"
++    ; "xenpvh"
++    ; "-m"
++    ; Int64.to_string memory_mib
++    ; "-nodefaults"
++    ; "-no-user-config"
++    ; "-display"
++    ; "none"
++    ; "-global"
++    ; "virtio-mmio.force-legacy=false"
++    ; "-audiodev"
++    ; Printf.sprintf "wav,id=sound,path=%s" (sound_path domid)
++    ; "-device"
++    ; "virtio-sound-device,audiodev=sound,streams=1,iommu_platform=on"
++    ; "-daemonize"
++    ; "-pidfile"
++    ; pidfile_path domid
++    ]
++
++  let start_timeout = 30.
++
++  let stop ~xs domid =
++    D.stop ~xs domid ;
++    List.iter
++      (fun path ->
++        Xenops_utils.best_effort ("removing " ^ path) (fun () ->
++            Unixext.unlink_safe path
++        )
++      )
++      [pidfile_path domid; sound_path domid]
++
++  (* With -daemonize, the process we start ends when its child is ready to
++     serve the VM, or with an error. *)
++  let start ~xs ~memory_mib domid =
++    let fail reason =
++      stop ~xs domid ;
++      raise (Service_failed (name, reason))
++    in
++    let sound = sound_path domid in
++    Unixext.unlink_safe sound ;
++    Unix.mkfifo sound 0o600 ;
++    let pid =
++      D.start_daemon ~path:!Xc_resources.virtio_qemu
++        ~args:(args ~memory_mib domid) ~domid ()
++    in
++    let deadline = Unix.gettimeofday () +. start_timeout in
++    let rec wait () =
++      match Forkhelpers.waitpid_nohang pid with
++      | 0, _ when Unix.gettimeofday () < deadline ->
++          Thread.delay 0.05 ; wait ()
++      | 0, _ ->
++          Xenops_utils.best_effort "killing a QEMU that does not get ready"
++            (fun () -> Unix.kill (Forkhelpers.getpid pid) Sys.sigkill
++          ) ;
++          Forkhelpers.dontwaitpid pid ;
++          fail "Timeout reached while starting daemon"
++      | _, Unix.WEXITED 0 ->
++          ()
++      | _, Unix.WEXITED n ->
++          fail (Printf.sprintf "exit code %d" n)
++      | _, (Unix.WSIGNALED n | Unix.WSTOPPED n) ->
++          fail (Printf.sprintf "signal %d" n)
++    in
++    wait ()
++
++  (* QEMU keeps a lock on its pid file until it ends, whatever ends it. Waiting
++     for that lock works for a process that is not our child, so also after a
++     restart of xenopsd. *)
++  let wait_for_exit domid =
++    match Unix.openfile (pidfile_path domid) Unix.[O_RDONLY; O_CLOEXEC] 0 with
++    | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
++        (* a QEMU that ends normally removes its pid file *)
++        ()
++    | fd ->
++        let rec wait () =
++          try Unix.lockf fd Unix.F_RLOCK 0
++          with Unix.Unix_error (Unix.EINTR, _, _) -> wait ()
++        in
++        defer (fun () -> Unix.close fd) wait
++
++  let watch ~on_exit domid =
++    let watcher () =
++      try wait_for_exit domid ; on_exit domid
++      with e ->
++        error "%s: watching the QEMU of domid %d failed: %s" name domid
++          (Printexc.to_string e)
++    in
++    ignore (Thread.create watcher ())
++
++  (* Not the pid file: QEMU can remove that one, only [stop] removes this. *)
++  let was_started domid = Sys.file_exists (sound_path domid)
++end
+diff --git a/ocaml/xenopsd/xc/service.mli b/ocaml/xenopsd/xc/service.mli
+index 528eb85..900f782 100644
+--- a/ocaml/xenopsd/xc/service.mli
++++ b/ocaml/xenopsd/xc/service.mli
+@@ -122,6 +122,25 @@ module PV_Qemu : sig
+   val stop : xs:Ezxenstore_core.Xenstore.Xs.xsh -> Xenctrl.domid -> unit
+ end
+ 
++module Virtio_Qemu : sig
++  val is_running : xs:Ezxenstore_core.Xenstore.Xs.xsh -> Xenctrl.domid -> bool
++
++  val was_started : Xenctrl.domid -> bool
++  (** The domain has a QEMU, or had one that ended by itself. *)
++
++  val start :
++       xs:Ezxenstore_core.Xenstore.Xs.xsh
++    -> memory_mib:int64
++    -> Xenctrl.domid
++    -> unit
++  (** Returns when the devices are ready; raises [Service_failed] otherwise. *)
++
++  val watch : on_exit:(Xenctrl.domid -> unit) -> Xenctrl.domid -> unit
++  (** Calls [on_exit] from another thread when the QEMU of the domain ends. *)
++
++  val stop : xs:Ezxenstore_core.Xenstore.Xs.xsh -> Xenctrl.domid -> unit
++end
++
+ module Varstored : sig
+   val efivars_save_path : Xenops_sandbox.Chroot.Path.t
+ 
+diff --git a/ocaml/xenopsd/xc/xc_resources.ml b/ocaml/xenopsd/xc/xc_resources.ml
+index f777cc2..2811a69 100644
+--- a/ocaml/xenopsd/xc/xc_resources.ml
++++ b/ocaml/xenopsd/xc/xc_resources.ml
+@@ -25,6 +25,8 @@ let vncterm = ref "vncterm"
+ 
+ let pv_qemu = ref "/usr/lib64/xen/bin/qemu-system-i386"
+ 
++let virtio_qemu = ref "/usr/lib64/xen/bin/qemu-system-riscv64"
++
+ let xenguest = ref "xenguest"
+ 
+ let emu_manager = ref "emu-manager"
+@@ -92,6 +94,11 @@ let nonessentials =
+     , pv_qemu
+     , "path to the qemu binary providing PV (xenfb/vkbd) backends"
+     )
++  ; ( X_OK
++    , "virtio-qemu"
++    , virtio_qemu
++    , "path to the qemu binary providing the virtio devices of a RISC-V VM"
++    )
+   ; (X_OK, "gimtool", gimtool, "path to the gimtool binary")
+   ; ( X_OK
+     , "igmp-query-injector-script"
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index ba1a872..1efee0b 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -1526,6 +1526,55 @@ end
+ 
+ module Watcher = Xenstore_watch.WatchXenstore (Actions)
+ 
++(* Virtio devices of a RISC-V VM, served by a QEMU of ours *)
++let has_virtio_devices vm =
++  match vm.Vm.ty with
++  | Vm.RISCV _ ->
++      Platform.is_true ~key:"sound" ~platformdata:vm.Vm.platformdata
++        ~default:false
++  | _ ->
++      false
++
++(* A restored or migrated VM would get a new QEMU that knows nothing about the
++   state of its devices. XAPI refuses these operations too, because of
++   [nomigrate], but not when they are forced. *)
++let assert_no_virtio_devices vm domid =
++  if Service.Virtio_Qemu.was_started domid then
++    raise
++      (Xenopsd_error
++         (Internal_error
++            (Printf.sprintf
++               "VM %s has virtual devices whose state cannot be saved" vm.Vm.id
++            )
++         )
++      )
++
++(* Without its QEMU the VM hangs or crashes at its next access to a device:
++   end it as a crash, so that actions-after-crash decides what follows. *)
++let on_virtio_qemu_exit domid =
++  with_xc (fun xc ->
++      match Xenctrl.domain_getinfo xc domid with
++      | exception _ ->
++          debug "The virtio QEMU of domid %d ended after its domain" domid
++      | {Xenctrl.dying= true; _} | {Xenctrl.shutdown= true; _} ->
++          debug "The virtio QEMU of domid %d ended with its domain" domid
++      | _ ->
++          error "The virtio QEMU of domid %d ended, crashing the domain" domid ;
++          Xenctrl.domain_shutdown xc domid Xenctrl.Crash
++  )
++
++let watch_virtio_qemu = Service.Virtio_Qemu.watch ~on_exit:on_virtio_qemu_exit
++
++(* After a restart of xenopsd *)
++let watch_running_virtio_qemus () =
++  with_xc (fun xc ->
++      Xenctrl.domain_getinfolist xc 0
++      |> List.iter (fun {Xenctrl.domid; _} ->
++             if Service.Virtio_Qemu.was_started domid then
++               watch_virtio_qemu domid
++         )
++  )
++
+ module VM = struct
+   open Vm
+ 
+@@ -1798,6 +1847,7 @@ module VM = struct
+                         Platform.is_true ~key:"nomigrate"
+                           ~platformdata:vm.Xenops_interface.Vm.platformdata
+                           ~default:false
++                        || has_virtio_devices vm
+                     ; nested_virt=
+                         Platform.is_true ~key:"nested-virt"
+                           ~platformdata:vm.Xenops_interface.Vm.platformdata
+@@ -2784,10 +2834,19 @@ module VM = struct
+               ~default:false
+           then
+             Service.PV_Qemu.start ~xs ~backend_domid:(this_domid ~xs)
+-              di.Xenctrl.domid
++              di.Xenctrl.domid ;
++          (* A VM with such a device can't be saved: a restored one has none,
++             whatever its platform keys say by now. *)
++          if has_virtio_devices vm && not saved_state then (
++            Service.Virtio_Qemu.start ~xs
++              ~memory_mib:(Memory.mib_of_bytes_used vm.Vm.memory_static_max)
++              di.Xenctrl.domid ;
++            watch_virtio_qemu di.Xenctrl.domid
++          )
+       | HVM _ ->
+           ()
+-    with Device.Ioemu_failed (name, msg) ->
++    with
++    | Device.Ioemu_failed (name, msg) | Service.Service_failed (name, msg) ->
+       raise (Xenopsd_error (Failed_to_start_emulator (vm.Vm.id, name, msg)))
+ 
+   let create_device_model task vm vbds vifs vgpus vusbs saved_state =
+@@ -2936,6 +2995,7 @@ module VM = struct
+         | None ->
+             failwith (Printf.sprintf "VM %s disappeared" (Uuidx.to_string uuid))
+         | Some domid ->
++            assert_no_virtio_devices vm domid ;
+             Device.Dm.assert_can_suspend ~xs ~dm:(dm_of ~vm) domid
+     )
+ 
+@@ -2958,6 +3018,7 @@ module VM = struct
+               failwith "undefined domain type: cannot save"
+         in
+         let domid = di.Xenctrl.domid in
++        assert_no_virtio_devices vm domid ;
+         let qemu_domid = this_domid ~xs in
+         with_data ~xc ~xs task data true (fun fd ->
+             let is_uefi =
+@@ -5659,6 +5720,7 @@ let init () =
+   Xenops_server.numa_placement := !Xenops_server.default_numa_affinity_policy ;
+   Domain.numa_init () ;
+   debug "xenstore is responding to requests" ;
++  watch_running_virtio_qemus () ;
+   let () = Watcher.create_watcher_thread () in
+   ()
+ 

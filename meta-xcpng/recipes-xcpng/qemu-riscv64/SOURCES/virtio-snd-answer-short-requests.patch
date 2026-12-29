@@ -1,0 +1,27 @@
+virtio-snd: answer a control request that is too short
+
+Such a request was dropped without an answer, and its element was freed while
+it was still mapped. Answer it with BAD_MSG like the other bad requests.
+
+Not in upstream QEMU on 2026-12-27.
+
+--- a/hw/audio/virtio-snd.c
++++ b/hw/audio/virtio-snd.c
+@@ -708,7 +708,8 @@
+         qemu_log_mask(LOG_GUEST_ERROR,
+                 "%s: virtio-snd command size incorrect %zu vs \
+                 %zu\n", __func__, msg_sz, sizeof(virtio_snd_hdr));
+-        return;
++        cmd->resp.code = cpu_to_le32(VIRTIO_SND_S_BAD_MSG);
++        goto respond;
+     }
+ 
+     code = le32_to_cpu(cmd->ctrl.code);
+@@ -752,6 +753,7 @@
+         cmd->resp.code = cpu_to_le32(VIRTIO_SND_S_BAD_MSG);
+     }
+ 
++respond:
+     iov_from_buf(cmd->elem->in_sg,
+                  cmd->elem->in_num,
+                  0,

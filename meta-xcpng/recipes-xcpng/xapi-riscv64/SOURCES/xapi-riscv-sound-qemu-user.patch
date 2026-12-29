@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Mon, 28 Dec 2026 00:09:02 +0100
+Subject: [PATCH] xenopsd: run the sound card's QEMU without root rights
+
+-xen-domid-restrict limits what QEMU has open, but a QEMU that a VM has
+taken over could open /dev/xen again as root, without a limit. Let QEMU
+drop its rights when it is ready to serve the VM. Each VM gets its own
+user and group, numbered as usb_reset.py does it: with a shared one, a
+QEMU could stop or trace another. Its root is an empty directory.
+
+QEMU cannot remove its pid file any more; stopping it does.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xenopsd/xc/service.ml | 27 +++++++++++++++++++++++----
+ 1 file changed, 23 insertions(+), 4 deletions(-)
+
+diff --git a/ocaml/xenopsd/xc/service.ml b/ocaml/xenopsd/xc/service.ml
+index 68add49..9453ff5 100644
+--- a/ocaml/xenopsd/xc/service.ml
++++ b/ocaml/xenopsd/xc/service.ml
+@@ -1072,12 +1072,29 @@ module Virtio_Qemu = struct
+ 
+   let is_running = D.is_running
+ 
+-  let args ~memory_mib domid =
++  (* QEMU opens all it needs as root, then keeps no rights: a user and group
++     for each VM, so that one QEMU cannot touch the next, and an empty directory
++     as its root. As root it could open /dev/xen again without a limit. *)
++  let base_user = "qemu_base"
++
++  let empty_root = Device_common.var_run_xen_path ^ "/virtio-qemu-root"
++
++  let run_with domid =
++    match Unix.getpwnam base_user with
++    | {Unix.pw_uid; pw_gid; _} ->
++        Printf.sprintf "user=%d:%d,chroot=%s" (pw_uid + domid) (pw_gid + domid)
++          empty_root
++    | exception Not_found ->
++        raise (Service_failed (name, "there is no user " ^ base_user))
++
++  let args ~memory_mib ~run_with domid =
+     [
+       "-xen-domid"
+     ; string_of_int domid
+     ; "-xen-attach"
+     ; "-xen-domid-restrict"
++    ; "-run-with"
++    ; run_with
+     ; "-no-shutdown"
+     ; "-name"
+     ; Printf.sprintf "virtio-qemu-%d" domid
+@@ -1119,12 +1136,14 @@ module Virtio_Qemu = struct
+       stop ~xs domid ;
+       raise (Service_failed (name, reason))
+     in
++    let run_with = run_with domid in
++    Unixext.mkdir_rec empty_root 0o755 ;
+     let sound = sound_path domid in
+     Unixext.unlink_safe sound ;
+     Unix.mkfifo sound 0o600 ;
+     let pid =
+       D.start_daemon ~path:!Xc_resources.virtio_qemu
+-        ~args:(args ~memory_mib domid) ~domid ()
++        ~args:(args ~memory_mib ~run_with domid) ~domid ()
+     in
+     let deadline = Unix.gettimeofday () +. start_timeout in
+     let rec wait () =
+@@ -1152,7 +1171,7 @@ module Virtio_Qemu = struct
+   let wait_for_exit domid =
+     match Unix.openfile (pidfile_path domid) Unix.[O_RDONLY; O_CLOEXEC] 0 with
+     | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+-        (* a QEMU that ends normally removes its pid file *)
++        (* a QEMU that ends before it gives up its rights removes the file *)
+         ()
+     | fd ->
+         let rec wait () =
+@@ -1170,6 +1189,6 @@ module Virtio_Qemu = struct
+     in
+     ignore (Thread.create watcher ())
+ 
+-  (* Not the pid file: QEMU can remove that one, only [stop] removes this. *)
++  (* Not the pid file: QEMU may remove that one, only [stop] removes this. *)
+   let was_started domid = Sys.file_exists (sound_path domid)
+ end

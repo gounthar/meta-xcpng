@@ -94,3 +94,8 @@ RPROVIDES:rsyslog:remove = "virtual/syslog"
 # Set RISCV64_OPT_MARCH = "" in local.conf to build plain rv64gc.
 RISCV64_OPT_MARCH ?= "rv64gc_zba_zbb_zbs"
 INHERIT += "riscv64-optflags"
+
+# kernel-xcpng-riscv64-k3 needs both: binutils comes with gcc, and only
+# gcc-toolset-15-binutils knows the vector crypto extensions. Each has its own
+# directory for libctf
+BB_MULTI_PROVIDER_ALLOWED += "rpm/virtual/libctf.so.0___64bit_ rpm/virtual/libctf.so.0_LIBCTF_1.0__64bit_ rpm/virtual/libctf.so.0_LIBCTF_1.1__64bit_ rpm/virtual/libctf.so.0_LIBCTF_1.2__64bit_"

@@ -1,0 +1,122 @@
+From 88a46d3b7dba70b48ab43acb0749433821a4ef5c Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 24 Dec 2026 03:20:28 +0100
+Subject: [PATCH] ALSA: virtio: report all progress when a whole buffer has
+ elapsed
+
+virtsnd_pcm_msg_complete() advances hw_ptr and wraps it at buffer_bytes.
+If the device completes every queued period before the elapsed_period
+work reads the pointer, hw_ptr is back at its previous value. The PCM
+core then sees no progress, so nothing is queued again, and the stream
+stalls until the write times out with -EIO.
+
+Count the bytes completed since the last pointer read. When they reach
+the buffer size, report all but the last period and schedule the work
+again to report the rest. The PCM core then sees all of the progress,
+and it still decides from stop_threshold whether this is an underrun.
+
+Returning SNDRV_PCM_POS_XRUN instead was tried. It forces the XRUN state
+even when the application disabled it with stop_threshold, and a
+non-blocking writer then gets POLLERR from poll().
+
+Seen with QEMU's virtio-sound-device and its wav backend, which can take
+several periods in one timer callback. Tones played completely:
+
+                                          before   XRUN    this
+  4 x 240 frames, blocking writes           0/8     8/8     8/8
+  2 x 240 frames, non-blocking, no XRUN     0/8     0/8     8/8
+  2 x 480 frames, non-blocking, no XRUN     0/8     0/8     8/8
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ sound/virtio/virtio_pcm.h     |  3 +++
+ sound/virtio/virtio_pcm_msg.c |  3 +++
+ sound/virtio/virtio_pcm_ops.c | 27 ++++++++++++++++++++++++++-
+ 3 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/sound/virtio/virtio_pcm.h b/sound/virtio/virtio_pcm.h
+index 5dd1b43b9493..f483d2367ebe 100644
+--- a/sound/virtio/virtio_pcm.h
++++ b/sound/virtio/virtio_pcm.h
+@@ -29,6 +29,8 @@ struct virtio_pcm_msg;
+  *        substream operators.
+  * @buffer_bytes: Current buffer size in bytes.
+  * @hw_ptr: Substream hardware pointer value in bytes [0 ... buffer_bytes).
++ * @elapsed_bytes: Bytes completed but not yet reported to the PCM core
++ *                 (playback only).
+  * @xfer_enabled: Data transfer state (0 - off, 1 - on).
+  * @xfer_xrun: Data underflow/overflow state (0 - no xrun, 1 - xrun).
+  * @stopped: True if the substream is stopped and must be released on the device
+@@ -54,6 +56,7 @@ struct virtio_pcm_substream {
+ 	spinlock_t lock;
+ 	size_t buffer_bytes;
+ 	size_t hw_ptr;
++	size_t elapsed_bytes;
+ 	bool xfer_enabled;
+ 	bool xfer_xrun;
+ 	bool stopped;
+diff --git a/sound/virtio/virtio_pcm_msg.c b/sound/virtio/virtio_pcm_msg.c
+index 9778020a7ba8..bac8763de77d 100644
+--- a/sound/virtio/virtio_pcm_msg.c
++++ b/sound/virtio/virtio_pcm_msg.c
+@@ -313,6 +313,9 @@ static void virtsnd_pcm_msg_complete(struct virtio_pcm_msg *msg,
+ 	else
+ 		vss->hw_ptr += written_bytes - sizeof(msg->status);
+ 
++	if (vss->direction == SNDRV_PCM_STREAM_PLAYBACK)
++		vss->elapsed_bytes += msg->length;
++
+ 	if (vss->hw_ptr >= vss->buffer_bytes)
+ 		vss->hw_ptr -= vss->buffer_bytes;
+ 
+diff --git a/sound/virtio/virtio_pcm_ops.c b/sound/virtio/virtio_pcm_ops.c
+index 6297a9c61e70..0a17a4844049 100644
+--- a/sound/virtio/virtio_pcm_ops.c
++++ b/sound/virtio/virtio_pcm_ops.c
+@@ -296,6 +296,7 @@ static int virtsnd_pcm_prepare(struct snd_pcm_substream *substream)
+ 	}
+ 
+ 	vss->xfer_xrun = false;
++	vss->elapsed_bytes = 0;
+ 	vss->suspended = false;
+ 	vss->msg_count = 0;
+ 
+@@ -440,10 +441,34 @@ static snd_pcm_uframes_t
+ virtsnd_pcm_pb_pointer(struct snd_pcm_substream *substream)
+ {
+ 	struct virtio_pcm_substream *vss = snd_pcm_substream_chip(substream);
++	size_t hw_ptr;
++
++	scoped_guard(spinlock_irqsave, &vss->lock) {
++		hw_ptr = vss->hw_ptr;
++
++		/*
++		 * If the device played the whole buffer since the last call,
++		 * hw_ptr is back where it was and looks as if nothing had been
++		 * played. Hold the last period back and report it from a
++		 * second run of the work, so that the PCM core sees all of the
++		 * progress.
++		 */
++		if (vss->elapsed_bytes >= vss->buffer_bytes) {
++			size_t held = snd_pcm_lib_period_bytes(substream);
++
++			hw_ptr = (hw_ptr + vss->buffer_bytes - held) %
++				vss->buffer_bytes;
++			vss->elapsed_bytes = held;
++			if (vss->xfer_enabled)
++				schedule_work(&vss->elapsed_period);
++		} else {
++			vss->elapsed_bytes = 0;
++		}
++	}
+ 
+ 	return snd_pcm_indirect_playback_pointer(substream,
+ 		&vss->pcm_indirect,
+-		vss->hw_ptr);
++		hw_ptr);
+ }
+ 
+ /**
+-- 
+2.47.3
+

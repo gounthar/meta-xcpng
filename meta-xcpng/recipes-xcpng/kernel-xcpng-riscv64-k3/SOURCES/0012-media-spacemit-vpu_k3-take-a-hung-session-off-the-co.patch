@@ -1,0 +1,40 @@
+From 873cdc265390cdd0bd4451aad9072acc9f95be87 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 02:28:48 +0100
+Subject: [PATCH 12/13] media: spacemit: vpu_k3: take a hung session off the
+ codec
+
+When the firmware of a session stops answering, the watchdog reported an
+error to the client, but left the session on its LSID and in the job
+queue until the client stopped the stream or closed the device. Until
+then the codec stayed in
+use: it wasn't powered down, and it is only reset when it is powered up
+again.
+
+Terminate the session in the watchdog. An error of the firmware is
+already handled this way.
+
+Found by reading the code.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
+index 40049f19e38b..606f1e818792 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
++++ b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
+@@ -1731,7 +1731,12 @@ static void watchdog_work(struct work_struct *work)
+ 		/* Restart watchdog. */
+ 		watchdog_start(session, 3000);
+ 	} else {
++		/*
++		 * Release the dev session, like after an error of the firmware.
++		 * The codec is reset once no session uses it any more.
++		 */
+ 		send_event_error(session, -ETIME);
++		session_unregister(session);
+ 	}
+ 
+ put_session:

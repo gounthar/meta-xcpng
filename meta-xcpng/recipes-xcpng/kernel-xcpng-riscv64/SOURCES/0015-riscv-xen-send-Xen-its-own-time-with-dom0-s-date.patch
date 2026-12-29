@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sun, 27 Dec 2026 17:30:00 +0100
+Subject: [PATCH] riscv/xen: send Xen its own time with dom0's date
+
+A VM that starts on a host that has been up for a day is some seconds
+off, and more every day. dom0 sends Xen its date and a system time, and
+Xen keeps the difference. We sent CLOCK_MONOTONIC as the system time.
+NTP's corrections are in both, so Xen never sees them, while its own
+clock runs on without them.
+
+Send the time that Xen counts, as x86 does with xen_clocksource_read().
+Arm still sends CLOCK_MONOTONIC.
+
+What NTP corrects after the last sync, at most 11 minutes ago, is still
+missing: 0.07 s for a clock that is 100 ppm off. It no longer adds up.
+Xen also rounds the start of a domain down to a whole second.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+
+--- a/arch/riscv/xen/enlighten.c
++++ b/arch/riscv/xen/enlighten.c
+@@ -148,12 +148,11 @@
+ 	static struct timespec64 next_sync;
+ 
+ 	struct xen_platform_op op;
+-	struct timespec64 now, system_time;
++	struct timespec64 now;
+ 	struct timekeeper *tk = priv;
+ 
+ 	now.tv_sec = tk->xtime_sec;
+ 	now.tv_nsec = (long)(tk->tkr_mono.xtime_nsec >> tk->tkr_mono.shift);
+-	system_time = timespec64_add(now, tk->wall_to_monotonic);
+ 
+ 	/*
+ 	 * We only take the expensive HV call when the clock was set
+@@ -166,7 +165,14 @@
+ 	op.u.settime64.mbz = 0;
+ 	op.u.settime64.secs = now.tv_sec;
+ 	op.u.settime64.nsecs = now.tv_nsec;
+-	op.u.settime64.system_time = timespec64_to_ns(&system_time);
++	/*
++	 * Xen adds its own time to the difference between the date and this,
++	 * and doesn't know NTP's corrections. So send the time as Xen counts
++	 * it, not CLOCK_MONOTONIC. It is up to a tick later than "now".
++	 */
++	op.u.settime64.system_time =
++		mul_u64_u64_div_u64(get_cycles64() - xen_start_cycles,
++				    NSEC_PER_SEC, riscv_timebase);
+ 	(void)HYPERVISOR_platform_op(&op);
+ 
+ 	/*

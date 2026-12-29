@@ -1,0 +1,46 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] xen/gntdev: don't write to grants that are mapped read-only
+
+A program can make the kernel write to a page that Xen maps read-only:
+
+- UNMAP_NOTIFY_CLEAR_BYTE is refused for a read-only mapping, but whether
+  the mapping is one is known only after mmap(). Set before it, the kernel
+  clears the byte at the unmap.
+- mmap() with PROT_READ, then mprotect() with PROT_WRITE. gntdev leaves
+  VM_MAYWRITE set, so the page becomes writable for the program, but not
+  in Xen.
+
+Xen on RISC-V ends the domain that writes to such a page. When that is
+dom0, the host goes down. A device model which is limited to its own guest
+must not be able to do that.
+
+Refuse a read-only mmap() when a byte is to be cleared, and clear
+VM_MAYWRITE for read-only mappings.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -1151,6 +1151,11 @@
+ 		vm_flags_set(vma, VM_DONTCOPY);
+ 
+ 	vma->vm_private_data = map;
++	/* The byte is cleared through the kernel's mapping: it must be writable. */
++	if (!(vma->vm_flags & VM_WRITE) &&
++	    (map->notify.flags & UNMAP_NOTIFY_CLEAR_BYTE))
++		goto out_unlock_put;
++
+ 	if (map->flags) {
+ 		if ((vma->vm_flags & VM_WRITE) &&
+ 				(map->flags & GNTMAP_readonly))
+@@ -1161,6 +1166,10 @@
+ 			map->flags |= GNTMAP_readonly;
+ 	}
+ 
++	/* No mprotect() to writable: Xen maps the page read-only. */
++	if (map->flags & GNTMAP_readonly)
++		vm_flags_clear(vma, VM_MAYWRITE);
++
+ 	map->pages_vm_start = vma->vm_start;
+ 
+ 	if (xen_pv_domain()) {

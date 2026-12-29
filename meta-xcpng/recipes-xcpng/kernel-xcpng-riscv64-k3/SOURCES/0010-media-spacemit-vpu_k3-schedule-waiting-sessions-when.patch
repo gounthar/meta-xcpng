@@ -1,0 +1,34 @@
+From d3a57c2b32bceb19c6a7986a34d686b3e4ca8183 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 02:28:48 +0100
+Subject: [PATCH 10/13] media: spacemit: vpu_k3: schedule waiting sessions when
+ one ends
+
+A session waits in the pending list when no LSID is free. The list was
+only looked at again after an interrupt of the codec, or when a session
+asked to be switched in. If the sessions that hold the LSIDs are stuck,
+there is no interrupt: terminating them frees the LSIDs, but the waiting
+session never gets one and its client waits until the timeout.
+
+Found by reading the code.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c
+index 4848943607a3..4bc94ae6581e 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c
++++ b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c
+@@ -720,6 +720,10 @@ void mvx_sched_terminate(struct mvx_sched *sched, struct mvx_sched_session *sess
+ 		}
+ 	}
+ 
++	/* Another session may wait for the LSID that is free now. */
++	if (!list_empty(&sched->pending))
++		queue_work(sched->sched_queue, &sched->sched_task);
++
+ 	mutex_unlock(&sched->mutex);
+ }
+ 

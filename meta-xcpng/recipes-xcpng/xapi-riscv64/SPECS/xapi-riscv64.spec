@@ -1,9 +1,8 @@
 # riscv64 build of xapi from the RISC-V xen-api fork (Baptiste Le Duc,
 # github.com/baptleduc/xen-api, branch riscv) plus the gounthar/xcpng-riscv64
 # rrdp and xenopsd patches, at 245b33a319. Copy of xapi.spec with: that source, the
-# x86 qemu-wrapper patches dropped, the Xen 4.19-4.21 API patches below
-# (xen-riscv64 is now the K3 tree, Xen 4.23), and the test suite skipped
-# (hours under emulation). Experimental.
+# x86 qemu-wrapper patches dropped, and the Xen 4.19-4.21 API patches below
+# (xen-riscv64 is now the K3 tree, Xen 4.23). Experimental.
 %global rev 245b33a319
 # riscv64, from the Kitten dom0 runtime test (2026-10-03): Requires on ssmtp,
 # xs-presets, the zipkin exporter, fasteners,
@@ -103,7 +102,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.48.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.49.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -217,6 +216,12 @@ Patch2031: xapi-riscv-host-display.patch
 Patch2032: xapi-riscv-restored-can-suspend.patch
 # xapi-init calls killproc without reading its file.
 Patch2033: xapi-init-killproc.patch
+# riscv64: a virtual sound card, platform:sound=true (stack #529).
+Patch2034: xapi-riscv-sound-card.patch
+Patch2035: xapi-riscv-sound-platform-key.patch
+Patch2036: xapi-riscv-sound-qemu-user.patch
+# A unit test compares the schema, which XCP-ng's patches above change.
+Patch2037: xapi-schema-hash.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -467,13 +472,15 @@ Requires:       xen-libs
 # If a new major/incompatible version of qemu is released then it will need to:
 # Conflicts: xenopsd-xc < $current_version
 Requires:       qemu
+# the QEMU which serves the virtual sound card; older ones are not limited to their VM
+Requires:       qemu-xenpvh >= 10.1.0-1.17
 Obsoletes:      ocaml-xenops-tools < 21.0.0-1
 %if 0%{?xenserver} >= 9
 # NUMA memory claims v2
 Requires:       xen-dom0-libs
 Requires:       xen-tools
 # Saves and restores guests since these. A conflict for dom0: it requires us.
-Requires:       xen-tools >= 4.23.0-0.riscv64.20261226.14
+Requires:       xen-tools >= 4.23.0-0.riscv64.20261228.22
 Conflicts:      xcpng-riscv64-dom0 < 1.0.0-7
 # riscv64: our kernel by name. It doesn't provide "kernel", so that name would
 # pull in the AlmaLinux kernel.
@@ -707,10 +714,13 @@ sed -e "s|@LIBEXECDIR@|%{_libexecdir}|g" %{SOURCE18} > xapi-storage-script.conf
 (cd ocaml/xapi-storage/python && %{py3_build})
 
 %check
-# riscv64: test suite skipped (hours under emulation)
-exit 0
 export OCAMLPATH=%{_ocamlpath}
-COMPILE_JAVA=no %{__make} test
+# riscv64: not "make test". Its limits, 20 minutes and 10 minutes of CPU time
+# per process, are too close on the boards that build this. 17 minutes there.
+ulimit -s 16384
+ulimit -n 2048
+timeout 5400 dune build --profile=release -j $(getconf _NPROCESSORS_ONLN) @runtest @runtest-python
+exit 0
 mkdir %{buildroot}/testresults
 find . -name 'bisect*.out' -exec cp {} %{buildroot}/testresults/ \;
 ls %{buildroot}/testresults/
@@ -1711,6 +1721,12 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.49
+- riscv64: a virtual sound card for a VM with platform:sound=true. Each one has
+  its own QEMU, without root rights (gounthar/xcpng-riscv64-stack#529). Restart
+  the host after the update: the card needs the new kernel
+- riscv64: run the unit tests during the build
+
 * Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.48
 - xapi-init: end a xapi that doesn't stop within 60 seconds. The script called
   killproc without reading its file

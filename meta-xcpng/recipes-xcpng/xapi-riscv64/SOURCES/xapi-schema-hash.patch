@@ -1,0 +1,31 @@
+From 7692dc65ccc8964c7ae677ef5a8410867fb60cfd Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Mon, 28 Dec 2026 04:41:06 +0100
+Subject: [PATCH] idl: record the current schema hash
+
+XCP-ng's fixes for XSA-489 and CA-430074 changed which roles may set some
+keys of a VM's platform and other-config and of a network's other-config.
+schematest compares that too, so it has failed since. Roles are not
+stored in the database, so the schema version stays the same.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/idl/schematest.ml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ocaml/idl/schematest.ml b/ocaml/idl/schematest.ml
+index f8a33b3..8c62629 100644
+--- a/ocaml/idl/schematest.ml
++++ b/ocaml/idl/schematest.ml
+@@ -3,7 +3,7 @@ let hash x = Digest.string x |> Digest.to_hex
+ (* BEWARE: if this changes, check that schema has been bumped accordingly in
+    ocaml/idl/datamodel_common.ml, usually schema_minor_vsn *)
+ 
+-let last_known_schema_hash = "acc174d220ad5150445c38bab4a97dad"
++let last_known_schema_hash = "3cfd4440372aa0df561f1e5f15f1b344"
+ 
+ let current_schema_hash : string =
+   let open Datamodel_types in
+-- 
+2.47.3
+

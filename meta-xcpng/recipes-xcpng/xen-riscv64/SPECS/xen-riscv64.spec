@@ -1,7 +1,7 @@
 # riscv64 build of Xen and its tools from the RISC-V Xen tree, for
 # meta-xcpng on AlmaLinux Kitten. Experimental.
 #
-# The tree is gitlab.com/gounthar/xen branch pkg/round-53: olkur's
+# The tree is gitlab.com/gounthar/xen branch pkg/xen-24: olkur's
 # riscv-next-upstreaming at the base of stack/k3-next, that stack (the K3
 # and V100 fixes, XCP-ng's xen.spec queue, Baptiste Le Duc's xenguest and
 # xenctrl work, save and restore of guests), and the pygrub and libfsimage
@@ -9,14 +9,14 @@
 # so that xapi's BuildRequires (xen-devel, xen-dom0-libs-devel,
 # xen-ocaml-devel) resolve.
 
-%global rev 49ff7fd008
+%global rev ec5db06434
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261228.21.1.git%{rev}%{?dist}
+Release: 0.riscv64.20261229.24.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -107,6 +107,9 @@ Summary: Xen dom0 tools
 Requires: xen-hypervisor >= %{version}-%{release}
 Requires: xen-dom0-libs = %{version}-%{release}
 Provides: xen-dom0-tools = %{version}-%{release}
+# An older xenopsd ignores platform:sound, but xenguest would describe the
+# sound card to the VM, which then hangs: nobody serves it
+Conflicts: xenopsd-xc < 26.4.0-0.riscv64.20261006.49
 # xapi-core requires oxenstored; this package ships /usr/sbin/oxenstored
 Provides: oxenstored = %{version}-%{release}
 %description tools
@@ -220,11 +223,26 @@ done
 %{python3_sitearch}/*
 
 %changelog
-* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261228.21.1
-- Fix a crash in the teardown of a VM's page tables
-- Give a domain a fault, not a crash, for a write to a page that is mapped
-  read-only
-- Keep the start time of a VM exact, not rounded to a second
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261229.24
+- The early boot messages of a VM with a stock kernel reach Xen's log, with
+  earlycon=sbi for the VM and guest_loglvl=all for Xen
+- Don't stop a VM that uses an old firmware call which Xen doesn't have
+- Programs in a VM can read the clock with rdtime, also with Linux before 6.16
+
+* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261228.23
+- Don't stop the host when a VM ends that has mapped memory shared through
+  grants. Root in a VM could do that with the kernel's own grant devices
+- Don't stop a domain, or the host when it is dom0, for a write to a page that
+  is mapped read-only: its kernel gets a fault for the write
+- xen-tools conflicts with an xenopsd-xc that doesn't know the virtual sound card
+
+* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261228.22
+- xenguest describes a virtual sound card to a VM that has platform:sound=true
+- libxengnttab keeps the grant device of a QEMU that is limited to one VM, but
+  only for that VM's grants. This needs dom0 kernel k3 release 13 or server
+  release 18; with older kernels the device is closed, as before
+- A VM's date is no longer up to a second off at its start, and doesn't move when
+  the VM is suspended and resumed. Restart the host after the update
 
 * Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261227.21
 - Don't crash a VM that calls an SBI base extension function that Xen doesn't

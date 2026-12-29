@@ -1,0 +1,81 @@
+From fb3aba8847b71c29971809d7ce4dd317859294a0 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 11:34:16 +0100
+Subject: [PATCH 16/16] media: spacemit: vpu_k3: report errors from probe
+
+If the driver can't get its reset line or set up its interface, probe frees
+its data and still returns 0. The device then looks bound, with a pointer to
+freed memory as its driver data. A reset controller that isn't ready yet
+(-EPROBE_DEFER) is enough for that.
+
+Return the error, and give the runtime PM reference back in the first case.
+Report a missing clock too, instead of using the error as a pointer.
+
+Every failed probe also left the frequency control running: its thread,
+its sysfs files and its pointer to a clock that was released. A second
+probe, or unloading the module, would trip over them. Stop it.
+
+Compile-tested only. Found by reading the code; not seen on a board.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ .../platform/spacemit/vpu_k3/dev/mvx_dev.c     | 18 ++++++++++++++----
+ 1 file changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
+index 4d326d693917..185eb9ad432a 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
++++ b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
+@@ -301,6 +301,11 @@ static int mvx_dev_probe(struct device *dev, struct resource *iores, struct reso
+ 
+ 	ctx->dev = dev;
+ 	ctx->clock = devm_clk_get(dev, NULL);
++	if (IS_ERR(ctx->clock)) {
++		ret = PTR_ERR(ctx->clock);
++		devm_kfree(dev, ctx);
++		return ret;
++	}
+ 	mutex_init(&ctx->pm_mutex);
+ 
+ 	dev_set_drvdata(dev, ctx);
+@@ -312,8 +317,11 @@ static int mvx_dev_probe(struct device *dev, struct resource *iores, struct reso
+ 
+ 	/*handle reset for k1x*/
+ 	ctx->rst = devm_reset_control_get_optional_exclusive(dev, NULL);
+-	if (IS_ERR(ctx->rst))
+-		goto exit_reset;
++	if (IS_ERR(ctx->rst)) {
++		ret = PTR_ERR(ctx->rst);
++		pm_runtime_put_sync(ctx->dev);
++		goto free_ctx;
++	}
+ 
+ 	reset_control_deassert(ctx->rst);
+ 
+@@ -333,8 +341,10 @@ static int mvx_dev_probe(struct device *dev, struct resource *iores, struct reso
+ 
+ 	/* Create if context. */
+ 	ctx->if_ops = mvx_if_create(dev, &ctx->client_ops, ctx);
+-	if (IS_ERR(ctx->if_ops))
++	if (IS_ERR(ctx->if_ops)) {
++		ret = PTR_ERR(ctx->if_ops);
+ 		goto runtime_put;
++	}
+ 
+ 	/* Create debugfs entry */
+ 	if (IS_ENABLED(CONFIG_DEBUG_FS)) {
+@@ -411,10 +421,10 @@ static int mvx_dev_probe(struct device *dev, struct resource *iores, struct reso
+ runtime_put:
+ 	pm_runtime_put_sync(ctx->dev);
+ 
+-exit_reset:
+ 	reset_control_assert(ctx->rst);
+ 
+ free_ctx:
++	mvx_dvfs_deinit(dev);
+ 	devm_kfree(dev, ctx);
+ 
+ 	return ret;
+-- 
+2.47.3
+

@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 15
+%global pkgrel 19
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -68,6 +68,14 @@ Patch10: 0011-xen-grants-fix-the-free-list-when-growing-the-table.patch
 # Suspend, resume and migration as a guest (gounthar/xcpng-riscv64-stack#516)
 Patch11: 0012-riscv-xen-let-a-guest-suspend.patch
 Patch12: 0013-riscv-xen-resume-in-another-domain.patch
+# A VM's virtual sound card (gounthar/xcpng-riscv64-stack#529)
+Patch13: 0014-ALSA-virtio-report-all-progress-when-a-whole-buffer.patch
+# A new VM's date was off by what NTP had corrected (gounthar/xcpng-riscv64-stack#530)
+Patch14: 0015-riscv-xen-send-Xen-its-own-time-with-dom0-s-date.patch
+# A QEMU for one VM must not reach grants of other VMs (gounthar/xcpng-riscv64-stack#529)
+Patch15: 0016-xen-gntdev-add-a-way-to-limit-a-file-descriptor.patch
+# ... and must not make dom0 write to a page mapped read-only: Xen ends dom0 then
+Patch16: 0017-xen-gntdev-don-t-write-to-read-only-grants.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -125,6 +133,10 @@ together, so that a host can go back to the one before.
 %patch -P 10 -p1
 %patch -P 11 -p1
 %patch -P 12 -p1
+%patch -P 13 -p1
+%patch -P 14 -p1
+%patch -P 15 -p1
+%patch -P 16 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -224,6 +236,22 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.19
+- A program with access to the grant device can no longer stop the host by
+  making the kernel write to a page that is mapped read-only
+
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.18
+- A program can limit its use of the grant device to one VM, so that a virtual
+  device's QEMU cannot reach memory which other VMs share with dom0
+
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.17
+- A new VM no longer starts with a wrong date on a host that has been up for
+  long: the seconds that NTP had corrected were missing
+
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.16
+- As a guest: use a virtual sound card, and other virtio devices that QEMU
+  emulates in dom0. ALSA stopped playing when QEMU took a whole buffer at once
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.15
 - Build FAT's character set and binfmt_misc in: a stock cloud image that starts
   with this kernel has no modules for it, and stopped in emergency mode

@@ -1,0 +1,235 @@
+Subject: hw/riscv: build only the xenpvh machine, next to XCP-ng's patches
+
+XCP-ng's x86 patches call two functions from common code. Give the RISC-V
+target its own: there is no legacy I/O and no Xen platform device there.
+
+Select the virtio-mmio transport and the sound device, because the package
+builds this target with --without-default-devices.
+
+Skip the floating-point tests: they need berkeley-softfloat-3 and
+berkeley-testfloat-3, which the source archive doesn't have.
+
+Start riscv_isa at NULL: with the package's options GCC says that it may be
+used uninitialized, and warnings are errors here.
+
+Don't serve the VM's keyboard, console and other PV devices: the QEMU that
+xl or XAPI starts for the VM (machine xenpv) does that already, and two of
+them on one device get in each other's way.
+
+Leave the toolstack's state node (device-model/<domid>/state) to that QEMU
+as well: libxl waits for it there. Start this one with -daemonize, which
+returns when the machine is ready.
+
+Ask Xen for the number of vCPUs instead of using -smp. Xen opens an IOREQ
+port for every vCPU the VM can have, and a vCPU whose port QEMU doesn't
+serve waits for ever at its first access to a device.
+
+Serve the last virtio-mmio slot too, which libxl hands out as well.
+
+--- a/accel/xen/xen-all.c
++++ b/accel/xen/xen-all.c
+@@ -38,6 +38,14 @@
+ {
+     char path[50];
+ 
++    if (!xenstore) {
++        /*
++         * No PV backends here (no_pv_backends): the guest has another QEMU,
++         * and the toolstack waits for that one on this node.
++         */
++        return;
++    }
++
+     snprintf(path, sizeof (path), "device-model/%u/state", xen_domid);
+     if (!qemu_xen_xs_write(xenstore, XBT_NULL, path, state, strlen(state))) {
+         error_report("error recording dm state");
+--- a/configs/devices/riscv64-softmmu/default.mak
++++ b/configs/devices/riscv64-softmmu/default.mak
+@@ -12,3 +12,7 @@
+ # CONFIG_MICROCHIP_PFSOC=n
+ # CONFIG_SHAKTI_C=n
+ # CONFIG_XIANGSHAN_KUNMINGHU=n
++
++# XCP-ng: with --without-default-devices, only the xenpvh machine of Xen
++CONFIG_VIRTIO_MMIO=y
++CONFIG_VIRTIO_SND=y
+--- a/hw/riscv/xen-pvh.c
++++ b/hw/riscv/xen-pvh.c
+@@ -27,8 +27,9 @@
+  */
+ #define VIRTIO_MMIO_DEV_SIZE   0x200
+ 
++/* libxl uses the last one too */
+ #define NR_VIRTIO_MMIO_DEVICES   \
+-   (GUEST_VIRTIO_MMIO_IRQ_LAST - GUEST_VIRTIO_MMIO_IRQ_FIRST)
++   (GUEST_VIRTIO_MMIO_IRQ_LAST - GUEST_VIRTIO_MMIO_IRQ_FIRST + 1)
+ 
+ /* Xen's public interface has no limit for RISC-V yet; any -smp up to this. */
+ #define XEN_RISCV_MAX_VCPUS    128
+@@ -46,6 +47,25 @@
+                                          VIRTIO_MMIO_DEV_SIZE };
+ }
+ 
++/* Xen opens an IOREQ port for every vCPU the domain can have, online or not. */
++static unsigned int xen_riscv_get_max_vcpus(MachineState *ms)
++{
++    unsigned int vcpus = 0;
++
++    if (xendevicemodel_nr_vcpus(xen_dmod, xen_domid, &vcpus)) {
++        error_report("xen: can't read the number of vCPUs: %s",
++                     strerror(errno));
++        exit(EXIT_FAILURE);
++    }
++    if (!vcpus || vcpus > XEN_RISCV_MAX_VCPUS) {
++        error_report("xen: %u vCPUs, supported are 1 to %u", vcpus,
++                     XEN_RISCV_MAX_VCPUS);
++        exit(EXIT_FAILURE);
++    }
++
++    return vcpus;
++}
++
+ static void xen_riscv_machine_class_init(ObjectClass *oc, const void *data)
+ {
+     XenPVHMachineClass *xpc = XEN_PVH_MACHINE_CLASS(oc);
+@@ -60,6 +80,10 @@
+     /* Only virtio-mmio for now: no PCI host bridge, no TPM. */
+     xpc->has_virtio_mmio = true;
+ 
++    /* xl starts its own QEMU (xenpv) for vfb, vkbd and the console. */
++    xpc->no_pv_backends = true;
++    xpc->get_max_vcpus = xen_riscv_get_max_vcpus;
++
+     xen_pvh_class_setup_common_props(xpc);
+ }
+ 
+--- a/hw/riscv/xen-stubs.c
++++ b/hw/riscv/xen-stubs.c
+@@ -5,7 +5,9 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "qapi/error.h"
+ #include "qapi/qapi-commands-migration.h"
++#include "qapi/qapi-commands-misc.h"
+ #include "system/xen.h"
+ #include "hw/hw.h"
+ #include "hw/xen/xen-hvm-common.h"
+@@ -28,3 +30,22 @@
+ void qmp_xen_set_global_dirty_log(bool enable, Error **errp)
+ {
+ }
++
++/*
++ * The next two are called from common code by XCP-ng's patches for x86 HVM
++ * guests. Here an access outside every region reads as ones and writes
++ * nothing, and there is no Xen platform PCI device.
++ */
++void xen_unassigned_access(MemoryRegion *mr, hwaddr addr, bool is_write,
++                           void *val, unsigned size)
++{
++    if (!is_write) {
++        *(uint64_t *)val = UINT64_MAX; /* both callers pass a uint64_t */
++    }
++}
++
++XenPvDriverInfo *qmp_query_xen_platform_pv_driver_info(Error **errp)
++{
++    error_setg(errp, "no Xen platform device on this machine");
++    return NULL;
++}
+--- a/hw/xen/xen-hvm-common.c
++++ b/hw/xen/xen-hvm-common.c
+@@ -222,8 +222,7 @@
+ /* retval--the number of ioreq packet */
+ static ioreq_t *cpu_get_ioreq(XenIOState *state)
+ {
+-    MachineState *ms = MACHINE(qdev_get_machine());
+-    unsigned int max_cpus = ms->smp.max_cpus;
++    unsigned int max_cpus = state->max_vcpus;
+     int i;
+     evtchn_port_t port;
+ 
+@@ -849,6 +848,7 @@
+     }
+ 
+     /* Note: cpus is empty at this point in init */
++    state->max_vcpus = max_cpus;
+     state->cpu_by_vcpu_id = g_new0(CPUState *, max_cpus);
+ 
+     rc = xen_set_ioreq_server_state(xen_domid, state->ioservid, true);
+@@ -935,7 +935,9 @@
+         warn_report("xen: failed to create ioreq server");
+     }
+ 
+-    xen_bus_init();
++    if (!state->no_pv_backends) {
++        xen_bus_init();
++    }
+ 
+     return;
+ 
+--- a/hw/xen/xen-pvh-common.c
++++ b/hw/xen/xen-pvh-common.c
+@@ -193,7 +193,10 @@
+     }
+ 
+     xen_pvh_init_ram(s, sysmem);
+-    xen_register_ioreq(&s->ioreq, ms->smp.max_cpus,
++    s->ioreq.no_pv_backends = xpc->no_pv_backends;
++    xen_register_ioreq(&s->ioreq,
++                       xpc->get_max_vcpus ? xpc->get_max_vcpus(ms)
++                                          : ms->smp.max_cpus,
+                        xpc->handle_bufioreq,
+                        &xen_memory_listener);
+ 
+--- a/include/hw/xen/xen-hvm-common.h
++++ b/include/hw/xen/xen-hvm-common.h
+@@ -74,6 +74,10 @@
+     DeviceListener device_listener;
+ 
+     bool has_bufioreq;
++    /* the number of entries in ioreq_local_port and cpu_by_vcpu_id */
++    unsigned int max_vcpus;
++    /* another QEMU serves the PV backends of this guest */
++    bool no_pv_backends;
+ 
+     Notifier exit;
+ } XenIOState;
+--- a/include/hw/xen/xen-pvh-common.h
++++ b/include/hw/xen/xen-pvh-common.h
+@@ -45,6 +45,13 @@
+ 
+     /* Allow implementations to optionally enable buffered ioreqs.  */
+     uint8_t handle_bufioreq;
++    /* set when another QEMU serves the PV backends (vfb, vkbd, console) */
++    bool no_pv_backends;
++    /*
++     * Optional: the number of vCPUs that can send an IOREQ. The default is
++     * -smp, and a vCPU above that waits for ever for its first answer.
++     */
++    unsigned int (*get_max_vcpus)(MachineState *state);
+ 
+     /*
+      * Each implementation can optionally enable features that it
+--- a/target/riscv/cpu.c
++++ b/target/riscv/cpu.c
+@@ -2863,7 +2863,7 @@
+     RISCVCPUClass *mcc = RISCV_CPU_GET_CLASS(cpu);
+     const size_t maxlen = sizeof("rv128i");
+     g_autofree char *isa_base = g_new(char, maxlen);
+-    g_autofree char *riscv_isa;
++    g_autofree char *riscv_isa = NULL;
+     char **isa_extensions;
+     int count = 0;
+     int xlen = riscv_cpu_max_xlen(mcc);
+--- a/tests/meson.build
++++ b/tests/meson.build
+@@ -79,7 +79,6 @@
+ subdir('decode')
+ 
+ if 'CONFIG_TCG' in config_all_accel
+-  subdir('fp')
+   subdir('tcg/plugins')
+ endif
+ 

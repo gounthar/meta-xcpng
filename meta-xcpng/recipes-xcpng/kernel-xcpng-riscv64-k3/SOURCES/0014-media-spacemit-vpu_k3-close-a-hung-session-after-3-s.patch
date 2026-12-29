@@ -1,0 +1,85 @@
+From a8ab7b9095856afa19279d3236992781e6a4751a Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 10:30:50 +0100
+Subject: [PATCH] media: spacemit: vpu_k3: close a hung session after 3 s
+
+Closing a decoder could take 60 s, and all other decoders stood still
+meanwhile. Seen in 1 of 60 runs in which two FFmpeg decoders are killed.
+
+The log of the messages shows the firmware reading "state change" and
+"flush" 0.3 ms after it got a new job, and never answering them. It is
+not dead: it answers the dump request of the watchdog 30 s later. The
+session keeps the cores, so a second session waits in the job queue. The
+driver waits for twice the watchdog timeout and then takes the session
+off the codec, after which the codec works again.
+
+Nobody wants the result once the file is being closed. Wait 3 s for an
+answer then, which normally takes less than 1 ms, and take the session
+off the codec as before. A session that waits behind the hung one is
+closed in the same way. All other waits keep their length.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c   | 8 +++++++-
+ drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h   | 1 +
+ .../platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_fops.c      | 2 ++
+ 3 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
+index 606f1e818792..5c9fb6ff3715 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
++++ b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
+@@ -61,6 +61,10 @@ int session_wait_flush_timeout = 2000;	  // 2s
+ int session_watchdog_timeout = 30000; // 30s
+ module_param(session_watchdog_timeout, int, 0660);
+ 
++/* How long a close waits for an answer of the firmware, which takes milliseconds. */
++static int session_close_timeout = 3000; // 3s
++module_param(session_close_timeout, int, 0660);
++
+ static int fw_watchdog_timeout;
+ module_param(fw_watchdog_timeout, int, 0660);
+ 
+@@ -219,6 +223,8 @@ static bool is_stream_on(struct mvx_session *session)
+  */
+ static int wait_pending(struct mvx_session *session)
+ {
++	/* A hung firmware must not hold up the close and the sessions behind it. */
++	unsigned int timeout_ms = session->closing ? session_close_timeout : session->watchdog_timeout * 2;
+ 	int ret = 0;
+ 	int count = 0;
+ 	struct timespec64 curtime;
+@@ -235,7 +241,7 @@ static int wait_pending(struct mvx_session *session)
+ 		ret = wait_event_timeout(session->waitq,
+ 					 is_fw_loaded(session) == false || session->fw.msg_pending == 0 ||
+ 						 session->error != 0,
+-					 msecs_to_jiffies(session->watchdog_timeout * 2));
++					 msecs_to_jiffies(timeout_ms));
+ 
+ 		ktime_get_boottime_ts64(&curtime);
+ 		timeend = curtime.tv_sec * 1000 * 1000l + curtime.tv_nsec / 1000l;
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h
+index 0ea81e94eb4a..fcf70c92a957 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h
++++ b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h
+@@ -316,6 +316,7 @@ struct mvx_session {
+ 	bool is_suspend;
+ 	struct list_head buffer_corrupt_queue;
+ 	unsigned int watchdog_timeout; // timeout value[ms] for watchdog
++	bool closing;			 /**< The file is being closed, nobody waits for the result. */
+ 	/*for debug. */
+ 	uint64_t bus_write_bytes_total;
+ 	uint64_t bus_read_bytes_total;
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_fops.c b/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_fops.c
+index befb716a77bf..37384e09c6c9 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_fops.c
++++ b/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_fops.c
+@@ -124,6 +124,8 @@ int mvx_v4l2_release(struct file *file)
+ 
+ 	mutex_lock(&vsession->mutex);
+ 
++	vsession->session.closing = true;
++
+ 	for (i = 0; i < MVX_DIR_MAX; i++)
+ 		if (vsession->port[i].q_set != false) {
+ 			vb2_queue_release(&vsession->port[i].vb2_queue);

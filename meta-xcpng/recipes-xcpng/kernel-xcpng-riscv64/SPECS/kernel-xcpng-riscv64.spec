@@ -241,6 +241,8 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
   and Linux can interrupt the long call to Xen. preempt=none on the kernel's
   command line goes back
 - Report a CPU that hangs in the kernel (soft lockup detector, it only logs)
+- Drivers for USB network cards (CDC, RNDIS, Realtek and ASIX), and for the
+  screen of the V100's management controller (AST)
 
 * Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.19
 - A program with access to the grant device can no longer stop the host by

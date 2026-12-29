@@ -85,3 +85,6 @@
 [submodule "meta-xcpng/recipes-xcpng/xcp-ng-deps"]
 	path = meta-xcpng/recipes-xcpng/xcp-ng-deps
 	url = https://github.com/gounthar/xcp-ng-deps.git
+[submodule "meta-xcpng/recipes-xcpng/xenserver-status-report"]
+	path = meta-xcpng/recipes-xcpng/xenserver-status-report
+	url = https://github.com/gounthar/xenserver-status-report.git

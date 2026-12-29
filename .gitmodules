@@ -69,7 +69,7 @@
 	url = https://github.com/xcp-ng-rpms/dmv-utils.git
 [submodule "meta-xcpng/recipes-xcpng/xsconsole"]
 	path = meta-xcpng/recipes-xcpng/xsconsole
-	url = https://github.com/xcp-ng-rpms/xsconsole.git
+	url = https://github.com/gounthar/xsconsole-rpm.git
 [submodule "meta-xcpng/recipes-xcpng/vcputune"]
 	path = meta-xcpng/recipes-xcpng/vcputune
 	url = https://github.com/xcp-ng-rpms/vcputune.git
@@ -85,3 +85,6 @@
 [submodule "meta-xcpng/recipes-xcpng/xcp-ng-deps"]
 	path = meta-xcpng/recipes-xcpng/xcp-ng-deps
 	url = https://github.com/gounthar/xcp-ng-deps.git
+[submodule "meta-xcpng/recipes-xcpng/xenserver-status-report"]
+	path = meta-xcpng/recipes-xcpng/xenserver-status-report
+	url = https://github.com/gounthar/xenserver-status-report.git

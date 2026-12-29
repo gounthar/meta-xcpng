@@ -1,0 +1,190 @@
+From 6bf2e6e80ed4d6633fb8c56c0fbee3c44904c3a4 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 02:28:06 +0100
+Subject: [PATCH 09/13] media: spacemit: vpu_k3: mark the last buffer before a
+ new resolution
+
+At a resolution change the stateful decoder API wants V4L2_BUF_FLAG_LAST
+on the last CAPTURE buffer from before the change. The driver only set
+it at the end of the stream, so v4l2-ctl kept waiting and never decoded
+the frames after the change.
+
+The frames are already with the client when the firmware confirms the
+flush, so send an empty buffer with the flag, after the source change
+event. If the client holds all buffers, use the next one that it queues.
+
+Don't send it when only something else changes, such as the number of
+buffers: a client may then go on with
+V4L2_DEC_CMD_START, and one that is draining, like ffmpeg, would take the
+flag for the end of the stream. For the same reason, dequeuing this
+buffer doesn't raise V4L2_EVENT_EOS.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ .../platform/spacemit/vpu_k3/if/mvx_buffer.h  |  1 +
+ .../platform/spacemit/vpu_k3/if/mvx_session.c | 47 +++++++++++++++++++
+ .../platform/spacemit/vpu_k3/if/mvx_session.h |  6 +++
+ .../spacemit/vpu_k3/if/v4l2/mvx_v4l2_buffer.c |  2 +-
+ .../spacemit/vpu_k3/if/v4l2/mvx_v4l2_vidioc.c |  5 +-
+ 5 files changed, 59 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/mvx_buffer.h b/drivers/media/platform/spacemit/vpu_k3/if/mvx_buffer.h
+index 857f962383b6..69b0f415d2ed 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/mvx_buffer.h
++++ b/drivers/media/platform/spacemit/vpu_k3/if/mvx_buffer.h
+@@ -223,6 +223,7 @@ struct mvx_corrupt_buffer {
+ #define MVX_BUFFER_FRAME_FLAG_ROI 0x00080000	 /* This buffer has a roi region */
+ 
+ #define MVX_BUFFER_FRAME_NEED_REALLOC 0x00100000 /* This buffer needs realloc */
++#define MVX_BUFFER_SOURCE_CHANGE 0x00200000 /* Empty buffer after the last frame before a new resolution */
+ 
+ #define MVX_BUFFER_FRAME_FLAG_IFRAME 0x20000000
+ #define MVX_BUFFER_FRAME_FLAG_PFRAME 0x40000000
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
+index 456c12047455..40049f19e38b 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
++++ b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.c
+@@ -1961,6 +1961,36 @@ int mvx_session_set_format(struct mvx_session *session, enum mvx_direction dir,
+ 	return 0;
+ }
+ 
++/**
++ * send_source_change_buffer() - Mark the end of the frames before a new
++ *				 resolution.
++ *
++ * The stateful decoder API wants V4L2_BUF_FLAG_LAST on the last buffer from
++ * before a source change. The frames are already with the client when the
++ * firmware confirms the flush, so send an empty buffer with the flag. Do it
++ * after the event, or a client that is draining takes it for the end of the
++ * stream. Without a free buffer, mvx_session_qbuf() comes back here.
++ */
++static void send_source_change_buffer(struct mvx_session *session)
++{
++	struct mvx_session_port *port = &session->port[MVX_DIR_OUTPUT];
++	struct mvx_buffer *buf;
++
++	if (port->last_pending == false || port->seq_flush == false || port->is_flushing != false ||
++	    list_empty(&port->buffer_queue) != false)
++		return;
++
++	buf = list_first_entry(&port->buffer_queue, struct mvx_buffer, head);
++	list_del(&buf->head);
++
++	mvx_buffer_clear(buf);
++	buf->flags |= MVX_BUFFER_SOURCE_CHANGE;
++
++	port->last_pending = false;
++
++	session->event(session, MVX_SESSION_EVENT_BUFFER, buf);
++}
++
+ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct mvx_buffer *buf)
+ {
+ 	int ret;
+@@ -1970,6 +2000,8 @@ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct
+ 	if (is_fw_loaded(session) == false || session->port[dir].is_flushing != false ||
+ 	    session->port[dir].seq_flush != false) {
+ 		list_add_tail(&buf->head, &session->port[dir].buffer_queue);
++		if (dir == MVX_DIR_OUTPUT)
++			send_source_change_buffer(session);
+ 		return 0;
+ 	}
+ 
+@@ -2009,6 +2041,10 @@ int mvx_session_resume_output(struct mvx_session *session)
+ 	MVX_SESSION_INFO(session, "Resume output after the source change.");
+ 	port->seq_flush = false;
+ 	port->resume_pending = false;
++	/* The client goes on with the new size. */
++	port->stream_width = port->width;
++	port->stream_height = port->height;
++	port->last_pending = false;
+ 	ret = queue_pending_buffers(session, MVX_DIR_OUTPUT);
+ 	if (ret != 0)
+ 		return ret;
+@@ -2080,6 +2116,9 @@ int mvx_session_streamon(struct mvx_session *session, enum mvx_direction dir)
+ 		return 0;
+ 
+ 	session->port[dir].stream_on = true;
++	session->port[dir].stream_width = session->port[dir].width;
++	session->port[dir].stream_height = session->port[dir].height;
++	session->port[dir].last_pending = false;
+ 
+ 	/* Check that both ports are stream on. */
+ 	if (!is_stream_on(session))
+@@ -2227,6 +2266,7 @@ int mvx_session_streamoff(struct mvx_session *session, enum mvx_direction dir)
+ 	/* Return buffers in pending queue. */
+ 	port->seq_flush = false;
+ 	port->resume_pending = false;
++	port->last_pending = false;
+ 	list_for_each_entry_safe(buf, tmp, &port->buffer_queue, head)
+ 	{
+ 		list_del(&buf->head);
+@@ -2549,8 +2589,15 @@ void mvx_session_irq(struct mvx_if_session *isession)
+ 	if (output->isallocparam == false && output->isreallocting == true) {
+ 		output->isallocparam = true;
+ 		session->event(session, MVX_SESSION_EVENT_PORT_CHANGED, (void *)MVX_DIR_OUTPUT);
++
++		/* With the same size, the client may go on without a restart. */
++		if (is_encoder(session) == false && output->stream_on != false &&
++		    (output->width != output->stream_width || output->height != output->stream_height))
++			output->last_pending = true;
+ 	}
+ 
++	send_source_change_buffer(session);
++
+ #ifdef MVX_FW_DEBUG_ENABLE
+ 	ret = session->fw.ops.handle_fw_ram_print(&session->fw);
+ 	if (ret < 0) {
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h
+index 931177dca85b..0ea81e94eb4a 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h
++++ b/drivers/media/platform/spacemit/vpu_k3/if/mvx_session.h
+@@ -105,6 +105,9 @@ enum mvx_session_event {
+  * @is_flushing:	Set true when port is waiting for a fw flush confirm.
+  * @flushed:		Port has been flushed an no buffers have been queued.
+  * @interlaced:		True if frames are interlaced.
++ * @stream_width:	Width that the client uses, from its last stream on.
++ * @stream_height:	Height that the client uses, from its last stream on.
++ * @last_pending:	The client waits for a last buffer after a source change.
+  */
+ struct mvx_session_port {
+ 	enum mvx_format format;
+@@ -125,6 +128,9 @@ struct mvx_session_port {
+ 	bool resume_pending;
+ 	bool flushed;
+ 	bool interlaced;
++	unsigned int stream_width;
++	unsigned int stream_height;
++	bool last_pending;
+ 	unsigned int scaling_shift;
+ 	struct mvx_roi_config roi_config_queue[MVX_ROI_QP_NUMS];
+ 	int qp_queue[MVX_ROI_QP_NUMS];
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_buffer.c b/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_buffer.c
+index 5256c7094f83..1e0d53372cfd 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_buffer.c
++++ b/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_buffer.c
+@@ -389,7 +389,7 @@ static int update_vb2_flags(struct mvx_v4l2_buffer *vbuf)
+ 
+ 	b->flags &= ~(V4L2_BUF_FLAG_ERROR | V4L2_BUF_FLAG_KEYFRAME | V4L2_BUF_FLAG_LAST);
+ 
+-	if (buf->flags & MVX_BUFFER_EOS)
++	if (buf->flags & (MVX_BUFFER_EOS | MVX_BUFFER_SOURCE_CHANGE))
+ 		b->flags |= V4L2_BUF_FLAG_LAST;
+ 
+ 	if ((buf->flags & MVX_BUFFER_EOF) && (buf->flags & MVX_BUFFER_FRAME_FLAG_IFRAME))
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_vidioc.c b/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_vidioc.c
+index 648c3f3d6f9f..f433c155baf0 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_vidioc.c
++++ b/drivers/media/platform/spacemit/vpu_k3/if/v4l2/mvx_v4l2_vidioc.c
+@@ -1394,7 +1394,10 @@ int mvx_v4l2_vidioc_dqbuf(struct file *file, void *fh, struct v4l2_buffer *b)
+ 	if (ret != 0)
+ 		goto unlock_mutex;
+ 
+-	if ((dir == MVX_DIR_OUTPUT) && (b->flags & V4L2_BUF_FLAG_LAST)) {
++	/* The last buffer before a new resolution doesn't end the stream. */
++	vbuf = vb2_to_mvx_v4l2_buffer(vport->vb2_queue.bufs[b->index]);
++	if ((dir == MVX_DIR_OUTPUT) && (b->flags & V4L2_BUF_FLAG_LAST) &&
++	    !(vbuf->buf.flags & MVX_BUFFER_SOURCE_CHANGE)) {
+ 		const struct v4l2_event event = {.type = V4L2_EVENT_EOS};
+ 		v4l2_event_queue_fh(&vsession->fh, &event);
+ 	}

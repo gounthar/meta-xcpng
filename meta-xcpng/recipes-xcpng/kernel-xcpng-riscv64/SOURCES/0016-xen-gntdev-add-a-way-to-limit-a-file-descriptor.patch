@@ -1,0 +1,187 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] xen/gntdev: add a way to limit a file descriptor to one domain
+
+A device model needs the grants of the guest that it serves, and no
+others. privcmd and evtchn can be limited to one domain, but gntdev can
+not, so xentoolcore_restrict_all() has to close it. A device model that
+opens it again for its virtio devices can then map whatever other domains
+have granted to dom0.
+
+Add IOCTL_GNTDEV_RESTRICT. Afterwards mapping or copying grants of any
+other domain fails with -EPERM, and so do exporting and importing
+dma-bufs. An event at the unmap (UNMAP_NOTIFY_SEND_EVENT) is refused too:
+the kernel takes any event channel that is open in dom0 there, not only
+those of the caller. As with IOCTL_PRIVCMD_RESTRICT the limit cannot be
+changed or taken away.
+
+The limit is refused with -EBUSY while the file descriptor has grants that
+were not given back, instead of checking whose they are. It has to be set
+before the file descriptor is used: it doesn't stop calls that are running
+in another thread, and doesn't look for memory that is still mapped after
+IOCTL_GNTDEV_UNMAP_GRANT_REF.
+
+Not in upstream Linux on 2026-12-27.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+diff -ruN a/drivers/xen/gntdev.c b/drivers/xen/gntdev.c
+--- a/drivers/xen/gntdev.c	2026-12-28 03:34:17.505326986 +0100
++++ b/drivers/xen/gntdev.c	2026-12-28 03:34:17.505326986 +0100
+@@ -596,6 +596,8 @@
+ 
+ 	mutex_init(&priv->batch_lock);
+ 
++	priv->restrict_domid = DOMID_INVALID;
++
+ #ifdef CONFIG_XEN_GNTDEV_DMABUF
+ 	priv->dmabuf_priv = gntdev_dmabuf_init(flip);
+ 	if (IS_ERR(priv->dmabuf_priv)) {
+@@ -649,11 +651,42 @@
+ 	return 0;
+ }
+ 
++/* The limit never changes once it is set, see gntdev_ioctl_restrict(). */
++static bool gntdev_may_use(const struct gntdev_priv *priv, u32 domid)
++{
++	domid_t limit = READ_ONCE(priv->restrict_domid);
++
++	return limit == DOMID_INVALID || limit == domid;
++}
++
++static long gntdev_ioctl_restrict(struct gntdev_priv *priv, void __user *u)
++{
++	domid_t domid;
++	int ret = 0;
++
++	if (copy_from_user(&domid, u, sizeof(domid)))
++		return -EFAULT;
++	if (domid >= DOMID_FIRST_RESERVED)
++		return -EINVAL;
++
++	mutex_lock(&priv->lock);
++	if (priv->restrict_domid != DOMID_INVALID)
++		ret = priv->restrict_domid == domid ? 0 : -EPERM;
++	else if (!list_empty(&priv->maps))
++		ret = -EBUSY;
++	else
++		WRITE_ONCE(priv->restrict_domid, domid);
++	mutex_unlock(&priv->lock);
++
++	return ret;
++}
++
+ static long gntdev_ioctl_map_grant_ref(struct gntdev_priv *priv,
+ 				       struct ioctl_gntdev_map_grant_ref __user *u)
+ {
+ 	struct ioctl_gntdev_map_grant_ref op;
+ 	struct gntdev_grant_map *map;
++	unsigned int i;
+ 	int err;
+ 
+ 	if (copy_from_user(&op, u, sizeof(op)) != 0)
+@@ -674,6 +707,13 @@
+ 	}
+ 
+ 	mutex_lock(&priv->lock);
++	for (i = 0; i < op.count; i++) {
++		if (!gntdev_may_use(priv, map->grants[i].domid)) {
++			mutex_unlock(&priv->lock);
++			gntdev_put_map(NULL, map);
++			return -EPERM;
++		}
++	}
+ 	gntdev_add_map(priv, map);
+ 	op.index = map->index << PAGE_SHIFT;
+ 	mutex_unlock(&priv->lock);
+@@ -771,6 +811,13 @@
+ 
+ 	mutex_lock(&priv->lock);
+ 
++	/* evtchn_get() takes any port in use here, also one of another domain. */
++	if ((op.action & UNMAP_NOTIFY_SEND_EVENT) &&
++	    !gntdev_may_use(priv, DOMID_INVALID)) {
++		rc = -EPERM;
++		goto unlock_out;
++	}
++
+ 	list_for_each_entry(map, &priv->maps, next) {
+ 		uint64_t begin = map->index << PAGE_SHIFT;
+ 		uint64_t end = (map->index + map->count) << PAGE_SHIFT;
+@@ -993,6 +1040,15 @@
+ 			goto out;
+ 		}
+ 
++		if (((seg.flags & GNTCOPY_source_gref) &&
++		     !gntdev_may_use(priv, seg.source.foreign.domid)) ||
++		    ((seg.flags & GNTCOPY_dest_gref) &&
++		     !gntdev_may_use(priv, seg.dest.foreign.domid))) {
++			ret = -EPERM;
++			gntdev_put_pages(batch);
++			goto out;
++		}
++
+ 		ret = gntdev_grant_copy_seg(batch, &seg, &copy.segments[i].status);
+ 		if (ret < 0) {
+ 			gntdev_put_pages(batch);
+@@ -1037,18 +1093,25 @@
+ 
+ #ifdef CONFIG_XEN_GNTDEV_DMABUF
+ 	case IOCTL_GNTDEV_DMABUF_EXP_FROM_REFS:
++		if (!gntdev_may_use(priv, DOMID_INVALID))
++			return -EPERM;
+ 		return gntdev_ioctl_dmabuf_exp_from_refs(priv, ptr);
+ 
+ 	case IOCTL_GNTDEV_DMABUF_EXP_WAIT_RELEASED:
+ 		return gntdev_ioctl_dmabuf_exp_wait_released(priv, ptr);
+ 
+ 	case IOCTL_GNTDEV_DMABUF_IMP_TO_REFS:
++		if (!gntdev_may_use(priv, DOMID_INVALID))
++			return -EPERM;
+ 		return gntdev_ioctl_dmabuf_imp_to_refs(priv, ptr);
+ 
+ 	case IOCTL_GNTDEV_DMABUF_IMP_RELEASE:
+ 		return gntdev_ioctl_dmabuf_imp_release(priv, ptr);
+ #endif
+ 
++	case IOCTL_GNTDEV_RESTRICT:
++		return gntdev_ioctl_restrict(priv, ptr);
++
+ 	default:
+ 		pr_debug("priv %p, unknown cmd %x\n", priv, cmd);
+ 		return -ENOIOCTLCMD;
+diff -ruN a/drivers/xen/gntdev-common.h b/drivers/xen/gntdev-common.h
+--- a/drivers/xen/gntdev-common.h	2026-12-28 03:34:17.521326980 +0100
++++ b/drivers/xen/gntdev-common.h	2026-12-28 03:34:17.521326980 +0100
+@@ -26,6 +26,9 @@
+ 	/* lock protects maps and freeable_maps. */
+ 	struct mutex lock;
+ 
++	/* Only grants of this domain can be used. DOMID_INVALID: no limit. */
++	domid_t restrict_domid;
++
+ 	/* Free instances of struct gntdev_copy_batch. */
+ 	struct gntdev_copy_batch *batch;
+ 	struct mutex batch_lock;
+diff -ruN a/include/uapi/xen/gntdev.h b/include/uapi/xen/gntdev.h
+--- a/include/uapi/xen/gntdev.h	2026-12-28 03:34:17.537326976 +0100
++++ b/include/uapi/xen/gntdev.h	2026-12-28 03:34:17.537326976 +0100
+@@ -312,4 +312,19 @@
+ 	__u32 reserved;
+ };
+ 
++/*
++ * Limits this file descriptor to grants of one domain, for a process that must
++ * not reach other domains, like a device model for one guest. Afterwards,
++ * mapping or copying grants of any other domain fails with -EPERM, and so do
++ * exporting and importing dma-bufs and UNMAP_NOTIFY_SEND_EVENT.
++ *
++ * The limit cannot be changed or taken away; setting the same domain again is
++ * allowed. Fails with -EBUSY when the file descriptor has grants that were not
++ * given back with IOCTL_GNTDEV_UNMAP_GRANT_REF. Set it before the file
++ * descriptor is used: memory that is still mapped after that call, dma-bufs and
++ * calls that are running in another thread are not affected.
++ */
++#define IOCTL_GNTDEV_RESTRICT \
++	_IOC(_IOC_NONE, 'G', 13, sizeof(domid_t))
++
+ #endif /* __LINUX_PUBLIC_GNTDEV_H__ */

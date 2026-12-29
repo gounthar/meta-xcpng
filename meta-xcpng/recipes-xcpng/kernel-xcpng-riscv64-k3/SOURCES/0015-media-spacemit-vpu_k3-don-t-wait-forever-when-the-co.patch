@@ -1,0 +1,246 @@
+From 40e4388eba2802e2ccdbc4d141b76dc82e677a36 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 11:31:08 +0100
+Subject: [PATCH 15/16] media: spacemit: vpu_k3: don't wait forever when the
+ codec powers up
+
+The codec is reset each time it powers up. If it doesn't answer, the
+driver reads its register in a loop without a pause and without an end,
+and that CPU is lost to dom0.
+
+Use the reset that a hung session gets: wait at most a second, then try
+the reset line. If the codec stays busy, runtime resume turns its clock off
+and returns an error. Runtime PM would remember that error and refuse the
+codec until the next boot, so clear it: the next user tries again. Resume
+from system suspend only logs the error, and goes on as before.
+
+While here, don't leak a runtime PM reference when powering up fails, and
+don't give one back in the two callers that ignored the failure.
+
+Compile-tested only. Found by reading the code; not seen on a board.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ .../platform/spacemit/vpu_k3/dev/mvx_dev.c    | 36 ++++++-------
+ .../platform/spacemit/vpu_k3/dev/mvx_lsid.c   | 53 ++++++++++++-------
+ .../platform/spacemit/vpu_k3/dev/mvx_lsid.h   | 11 ++++
+ .../spacemit/vpu_k3/dev/mvx_scheduler.c       |  8 ++-
+ .../platform/spacemit/vpu_k3/mvx_pm_runtime.c |  8 ++-
+ 5 files changed, 77 insertions(+), 39 deletions(-)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
+index c02d82493f1d..4d326d693917 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
++++ b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_dev.c
+@@ -505,24 +505,20 @@ static int mvx_pdev_remove(struct platform_device *pdev)
+ }
+ 
+ #ifdef CONFIG_PM
+-static void reset_hw(struct device *dev)
++static int reset_hw(struct device *dev)
+ {
+-	uint32_t ncores;
+-	uint32_t corelsid_mask;
+-	struct mvx_dev_ctx *ctx;
+-	ctx = dev_get_drvdata(dev);
++	struct mvx_dev_ctx *ctx = dev_get_drvdata(dev);
+ 
+-	if (ctx->hwreg.registers != NULL) {
+-		ncores = mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_NCORES);
+-		corelsid_mask = 0;
+-		for (; ncores > 0; --ncores) {
+-			corelsid_mask = (corelsid_mask << 4) | 0xF;
+-		}
+-		mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_RESET, 1);
+-		while (corelsid_mask != mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_CORELSID)) {
+-		}
+-		mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_CLKFORCE, 0);
+-	}
++	/* Nothing to reset before probe() knows the codec. */
++	if (ctx->hwreg.registers == NULL || ctx->ncores == 0)
++		return 0;
++
++	if (!mvx_lsid_reset_codec(ctx))
++		return -EIO;
++
++	mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_CLKFORCE, 0);
++
++	return 0;
+ }
+ 
+ static void mvx_pm_disable_clk(struct device *dev)
+@@ -613,11 +609,15 @@ static int mvx_pm_runtime_suspend(struct device *dev)
+ 
+ static int mvx_pm_runtime_resume(struct device *dev)
+ {
++	int ret;
++
+ 	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_runtime_resume");
+ 	mvx_pm_enable_clk(dev);
+-	reset_hw(dev);
++	ret = reset_hw(dev);
++	if (ret != 0)
++		mvx_pm_disable_clk(dev);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static int mvx_pm_runtime_idle(struct device *dev)
+diff --git a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.c b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.c
+index 4e90cff81b85..47dcc48f9269 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.c
++++ b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.c
+@@ -107,6 +107,40 @@ static bool wait_reset(struct mvx_hwreg *hwreg, uint32_t idle)
+ 	return true;
+ }
+ 
++/**
++ * mvx_lsid_reset_codec() - Reset the codec, if needed with its reset line.
++ * @ctx:	Device context.
++ *
++ * Return: true if the codec is idle.
++ */
++bool mvx_lsid_reset_codec(struct mvx_dev_ctx *ctx)
++{
++	uint32_t idle = 0;
++	uint32_t i;
++
++	/* Not read from the codec: it may not answer any more. */
++	for (i = ctx->ncores; i > 0; i--)
++		idle = (idle << MVE_CORELSID_LSID_BITS) | MVX_CORELSID_LSID_MASK;
++
++	if (wait_reset(&ctx->hwreg, idle))
++		return true;
++
++	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "The codec does not reset, use the reset line.");
++	/* The interrupt handler reads registers of the codec. */
++	disable_irq(ctx->irq);
++	if (reset_control_assert(ctx->rst) != 0)
++		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "Cannot assert the reset line.");
++	usleep_range(10, 50);
++	reset_control_deassert(ctx->rst);
++	usleep_range(10, 50);
++	enable_irq(ctx->irq);
++	if (wait_reset(&ctx->hwreg, idle))
++		return true;
++
++	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "The codec stays busy after a reset.");
++	return false;
++}
++
+ /**
+  * terminate() - Terminate the job of an LSID.
+  *
+@@ -125,7 +159,6 @@ static bool terminate(struct mvx_lsid *lsid)
+ 	struct mvx_hwreg *hwreg = lsid->hwreg;
+ 	unsigned long timeout = jiffies + msecs_to_jiffies(1000);
+ 	uint32_t jobqueue = 0;
+-	uint32_t idle = 0;
+ 	uint32_t i;
+ 
+ 	mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE, 1);
+@@ -140,23 +173,7 @@ static bool terminate(struct mvx_lsid *lsid)
+ reset:
+ 	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "LSID does not terminate, reset the codec. lsid=%u.", lsid->lsid);
+ 
+-	/* Not read from the codec: it may not answer any more. */
+-	for (i = ctx->ncores; i > 0; i--)
+-		idle = (idle << MVE_CORELSID_LSID_BITS) | MVX_CORELSID_LSID_MASK;
+-
+-	if (!wait_reset(hwreg, idle)) {
+-		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "The codec does not reset, use the reset line.");
+-		/* The interrupt handler reads registers of the codec. */
+-		disable_irq(ctx->irq);
+-		if (reset_control_assert(ctx->rst) != 0)
+-			MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "Cannot assert the reset line.");
+-		usleep_range(10, 50);
+-		reset_control_deassert(ctx->rst);
+-		usleep_range(10, 50);
+-		enable_irq(ctx->irq);
+-		if (!wait_reset(hwreg, idle))
+-			MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "The codec stays busy after a reset.");
+-	}
++	mvx_lsid_reset_codec(ctx);
+ 
+ 	for (i = 0; i < MVE_JOBQUEUE_NJOBS; i++)
+ 		jobqueue = set_lsid_ncores(jobqueue, i, MVE_JOBQUEUE_JOB_INVALID, ctx->ncores);
+diff --git a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.h b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.h
+index 297f375e958d..2da285fb0905 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.h
++++ b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_lsid.h
+@@ -49,6 +49,7 @@
+  ****************************************************************************/
+ 
+ struct device;
++struct mvx_dev_ctx;
+ struct mvx_hwreg;
+ struct mvx_sched_session;
+ 
+@@ -151,6 +152,16 @@ void mvx_lsid_flush_mmu(struct mvx_lsid *lsid);
+  */
+ void mvx_lsid_terminate(struct mvx_lsid *lsid);
+ 
++/**
++ * mvx_lsid_reset_codec() - Reset the codec, if needed with its reset line.
++ * @ctx:	Device context.
++ *
++ * This ends the jobs of all sessions. The caller must be able to sleep.
++ *
++ * Return: true if the codec is idle.
++ */
++bool mvx_lsid_reset_codec(struct mvx_dev_ctx *ctx);
++
+ /**
+  * mvx_lsid_jobqueue_remove() - Remove LSID from job queue.
+  * @lsid:	Pointer to LSID object.
+diff --git a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c
+index 6b9ffde49e1c..4254e50a272c 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c
++++ b/drivers/media/platform/spacemit/vpu_k3/dev/mvx_scheduler.c
+@@ -168,7 +168,9 @@ static void sched_task(struct work_struct *ws)
+ 	LIST_HEAD(notify_list);
+ 	int ret;
+ 
+-	mvx_pm_runtime_get_sync(sched->dev);
++	/* Every session keeps the codec on, so this only fails without one. */
++	if (mvx_pm_runtime_get_sync(sched->dev) < 0)
++		return;
+ 	ret = mutex_lock_interruptible(&sched->mutex);
+ 	if (ret != 0) {
+ 		mvx_pm_runtime_put_sync(sched->dev);
+@@ -595,7 +597,9 @@ void mvx_sched_print_debug(struct mvx_sched *sched, struct mvx_sched_session *se
+ 	unsigned int i;
+ 	int ret;
+ 
+-	mvx_pm_runtime_get_sync(sched->dev);
++	/* Every session keeps the codec on, so this only fails without one. */
++	if (mvx_pm_runtime_get_sync(sched->dev) < 0)
++		return;
+ 
+ 	ret = mutex_lock_interruptible(&sched->mutex);
+ 	if (ret != 0) {
+diff --git a/drivers/media/platform/spacemit/vpu_k3/mvx_pm_runtime.c b/drivers/media/platform/spacemit/vpu_k3/mvx_pm_runtime.c
+index 6a49a727ae5d..d1ec2103ff42 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/mvx_pm_runtime.c
++++ b/drivers/media/platform/spacemit/vpu_k3/mvx_pm_runtime.c
+@@ -44,9 +44,15 @@ int mvx_pm_runtime_get_sync(struct device *dev)
+ 	ctx = dev_get_drvdata(dev);
+ 
+ 	mutex_lock(&ctx->pm_mutex);
+-	ret = pm_runtime_get_sync(dev);
++	ret = pm_runtime_resume_and_get(dev);
+ 	if (ret < 0)
+ 		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "PM runtime get sync failed! ret=%d", ret);
++	/*
++	 * The codec did not reset, now or in an earlier try (-EINVAL). Clear the
++	 * error, so that the next user tries again.
++	 */
++	if (ret == -EIO || ret == -EINVAL)
++		pm_runtime_set_suspended(dev);
+ 
+ 	mutex_unlock(&ctx->pm_mutex);
+ 	return ret;
+-- 
+2.47.3
+

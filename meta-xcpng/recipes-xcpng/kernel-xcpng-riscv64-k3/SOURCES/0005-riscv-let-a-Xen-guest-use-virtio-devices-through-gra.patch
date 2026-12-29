@@ -1,0 +1,24 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Sun, 27 Dec 2026 14:05:00 +0100
+Subject: [PATCH] riscv: let a Xen guest use virtio devices through grants
+
+XEN_VIRTIO needs per-device DMA operations: a virtio device whose device
+tree node refers to Xen's grant IOMMU gets xen_grant_dma_ops. Select
+ARCH_HAS_DMA_OPS for Xen, as arm64 does.
+
+This adds only the dma_ops pointer. Nothing sets it for the host's own
+devices: this tree doesn't have xen_setup_dma_ops() for RISC-V, and
+SWIOTLB_XEN stays off.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -29,6 +29,7 @@
+ 	select ARCH_HAS_DEBUG_VIRTUAL if MMU
+ 	select ARCH_HAS_DEBUG_VM_PGTABLE
+ 	select ARCH_HAS_DEBUG_WX
++	select ARCH_HAS_DMA_OPS if XEN
+ 	select ARCH_HAS_ELF_CORE_EFLAGS if BINFMT_ELF && ELF_CORE
+ 	select ARCH_HAS_FAST_MULTIPLIER
+ 	select ARCH_HAS_FORTIFY_SOURCE

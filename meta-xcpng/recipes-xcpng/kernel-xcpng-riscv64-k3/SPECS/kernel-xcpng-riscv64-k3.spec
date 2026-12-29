@@ -9,12 +9,14 @@
 
 %global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 10
+%global pkgrel 18
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
 %global uname %{version}-%{klocal}
 %global debug_package %{nil}
+# The same tools in %%build and %%install: Kconfig runs again when they change
+%global newer_binutils export PATH=/opt/rh/gcc-toolset-15/root/usr/bin:$PATH
 
 # Point /boot/vmlinuz-xcpng to the newest kernel that has an initrd, or to the
 # newest one if none has any. For the scriptlets that can't just take their own.
@@ -41,9 +43,30 @@ Patch0:  0001-xen-grants-fix-the-free-list-when-growing-the-table.patch
 # For a guest that uses this kernel: the same two patches as in kernel-xcpng-riscv64
 Patch1:  0002-riscv-xen-let-a-guest-suspend.patch
 Patch2:  0003-riscv-xen-resume-in-another-domain.patch
+# A VM's virtual sound card (gounthar/xcpng-riscv64-stack#529)
+Patch3:  0004-ALSA-virtio-report-all-progress-when-a-whole-buffer.patch
+Patch4:  0005-riscv-let-a-Xen-guest-use-virtio-devices-through-gra.patch
+# A new VM's date was off by what NTP had corrected (gounthar/xcpng-riscv64-stack#530)
+Patch5:  0006-riscv-xen-send-Xen-its-own-time-with-dom0-s-date.patch
+# A QEMU for one VM must not reach grants of other VMs (gounthar/xcpng-riscv64-stack#529)
+Patch6:  0007-xen-gntdev-add-a-way-to-limit-a-file-descriptor.patch
+# ... and must not make dom0 write to a page mapped read-only: Xen ends dom0 then
+Patch7:  0008-xen-gntdev-don-t-write-to-read-only-grants.patch
+# The video codec: a new resolution, and a hung decode (#444, #445)
+Patch8:  0009-media-spacemit-vpu_k3-mark-the-last-buffer-before-a-.patch
+Patch9:  0010-media-spacemit-vpu_k3-schedule-waiting-sessions-when.patch
+Patch10:  0011-media-spacemit-vpu_k3-don-t-wait-forever-for-a-hung-.patch
+Patch11:  0012-media-spacemit-vpu_k3-take-a-hung-session-off-the-co.patch
+# a close waited 60 s for a hung codec
+Patch13:  0014-media-spacemit-vpu_k3-close-a-hung-session-after-3-s.patch
+# no endless wait when the codec powers up, and errors from probe
+Patch14:  0015-media-spacemit-vpu_k3-don-t-wait-forever-when-the-co.patch
+Patch15:  0016-media-spacemit-vpu_k3-report-errors-from-probe.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
+# Its assembler knows the vector crypto extensions, which binutils 2.41 lacks
+BuildRequires: gcc-toolset-15-binutils
 BuildRequires: make
 BuildRequires: bc
 BuildRequires: bison
@@ -96,8 +119,21 @@ together, so that a host can go back to the one before.
 %patch -P 0 -p1
 %patch -P 1 -p1
 %patch -P 2 -p1
+%patch -P 3 -p1
+%patch -P 4 -p1
+%patch -P 5 -p1
+%patch -P 6 -p1
+%patch -P 7 -p1
+%patch -P 8 -p1
+%patch -P 9 -p1
+%patch -P 10 -p1
+%patch -P 11 -p1
+%patch -P 13 -p1
+%patch -P 14 -p1
+%patch -P 15 -p1
 
 %build
+%{newer_binutils}
 cp %{SOURCE1} .config
 # The options that a server needs, but only those that are off: the lab host
 # starts with an initrd that has no modules, so what is built in stays built in
@@ -110,11 +146,9 @@ scripts/config --file .config -d RISCV_PMU_LEGACY \
   -e DEBUG_INFO_NONE
 %{__make} olddefconfig
 # olddefconfig drops an option whose dependencies are not met, silently. Leave
-# out what depends on the compiler, what we change above, and the vector crypto
-# code (second list): the assembler of EL10, binutils 2.41, can't build it.
+# out what depends on the compiler and what we change above.
 missing=$(grep -h '^CONFIG_' %{SOURCE1} server.config | \
   grep -vE '^CONFIG_(LOCALVERSION|RISCV_PMU_LEGACY|DEBUG_INFO|CC_|GCC_|CLANG_|AS_|LD_|LLD_|RUSTC_|PAHOLE_)' | \
-  grep -vE '^CONFIG_(TOOLCHAIN_HAS_VECTOR_CRYPTO|CRYPTO_(AES|GHASH|SM3|SM4)_RISCV64|CRYPTO_LIB_(CHACHA|SHA256|SHA512)_ARCH|CRYPTO_LIB_SM3|CRYPTO_SM4)=' | \
   grep -vxFf .config || :)
 test -z "$missing" || { echo "options not applied: $missing" >&2; exit 1; }
 if grep -q '^CONFIG_RISCV_PMU_LEGACY=' .config; then echo "RISCV_PMU_LEGACY is still on" >&2; exit 1; fi
@@ -122,6 +156,7 @@ test "$(%{__make} -s kernelrelease)" = "%{uname}"
 %{make_build} Image.gz modules dtbs
 
 %install
+%{newer_binutils}
 install -d -m 755 %{buildroot}/boot
 install -m 644 arch/riscv/boot/Image.gz %{buildroot}/boot/vmlinuz-%{uname}
 install -m 644 System.map %{buildroot}/boot/System.map-%{uname}
@@ -191,6 +226,36 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.18
+- The video codec: no endless wait when it powers up, and probe reports errors
+- Drop the switch that fakes a hang
+
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.17
+- Closing a hung video decoder takes 3 seconds, not 60
+
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.16
+- Trial of the fixes for the video codec, with a switch that fakes a hang
+
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.15
+- Build the RISC-V vector code for AES, GHASH, SM3, SM4, ChaCha and SHA-2, with
+  the assembler of gcc-toolset-15. EL10's own can't build it
+
+* Mon Dec 28 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.14
+- A program with access to the grant device can no longer stop the host by
+  making the kernel write to a page that is mapped read-only
+
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.13
+- A program can limit its use of the grant device to one VM, so that a virtual
+  device's QEMU cannot reach memory which other VMs share with dom0
+
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.12
+- A new VM no longer starts with a wrong date on a host that has been up for
+  long: the seconds that NTP had corrected were missing
+
+* Sun Dec 27 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.11
+- As a guest: use a virtual sound card, and other virtio devices that QEMU
+  emulates in dom0. ALSA stopped playing when QEMU took a whole buffer at once
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.10
 - Build FAT's character set and binfmt_misc in: a stock cloud image that starts
   with this kernel has no modules for it, and stopped in emergency mode

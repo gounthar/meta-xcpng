@@ -102,7 +102,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.55.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.58.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -250,8 +250,7 @@ BuildRequires: pciutils-devel
 BuildRequires: xen-dom0-libs-devel
 BuildRequires: xxhash-devel
 # riscv64: no BuildRequires on sm and blktap-devel. Nothing in the build
-# uses sm, and read-blktap-stats is pure OCaml; both would pull the Python
-# storage manager and tapdisk, which this RISC-V stack does not use.
+# uses them: read-blktap-stats is pure OCaml.
 BuildRequires: xen-ocaml-devel
 BuildRequires: openssl-devel
 
@@ -281,7 +280,7 @@ Requires: squeezed
 Requires: initscripts
 Requires: hwdata
 Requires: stunnel >= 5.55
-Requires: vhd-tool
+Requires: vhd-tool = %{version}-%{release}
 Requires: qcow-stream-tool
 Requires: libffi
 Requires: busybox
@@ -1728,6 +1727,14 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.58
+- Release 55 with the fix of release 57
+
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.57
+- A halted VM that moves to another host: delete its disks on the first host as
+  the last step. A late error deleted the copies, too
+- xapi-core needs the vhd-tool of the same build
+
 * Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.55
 - A running VM with an empty disk on VHD storage can move to another host
 - Suspending or moving a VM on tapdisk storage no longer fails after 30 s

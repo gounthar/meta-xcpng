@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        8%{?dist}
+Release:        9%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -63,6 +63,10 @@ done
 %ghost %attr(644,root,root) %{_sharedstatedir}/%{name}/set.sha256
 
 %changelog
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-9
+- xen-efi-update: a power cut while it makes its NEW directories for the first
+  time could leave damage that fsck didn't repair, and no update worked then
+
 * Sat Dec 26 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-8
 - domu_cpus and domu2_cpus are decimal numbers now, as the installer writes them;
   hex needs 0x. On a host with 16 vCPUs for dom0, it got 22

@@ -102,7 +102,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.52.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.55.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -225,6 +225,10 @@ Patch2037: xapi-schema-hash.patch
 # A halted VM moves by copying its disks, also on storage without a mirror. The
 # receiving host then writes the disk with vhd-tool when there is no tapdisk.
 Patch2040: xapi-halted-vm-copy.patch
+# An empty disk stopped the move of a running VM, on RISC-V only.
+Patch2041: xapi-sparse-dd-empty-disk.patch
+# Suspend and move a VM whose disk tapdisk serves.
+Patch2042: xapi-riscv-tapback-shutdown.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1724,6 +1728,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.55
+- A running VM with an empty disk on VHD storage can move to another host
+- Suspending or moving a VM on tapdisk storage no longer fails after 30 s
+
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.52
 - Move a halted VM with its disks to another host, also when the storage has no
   mirror

@@ -1,0 +1,25 @@
+Subject: xenopsd: wait for tapback the way it ends
+
+With run_hotplug_scripts=true, a hard shutdown of a disk waits until the state
+of the backend is Closed. When the frontend is gone, tapback removes the whole
+backend node instead. Suspending or moving a VM with a tapdisk disk failed
+after 30 s with Watch.Timeout.
+
+Wait for the node to go, as xenopsd does when udev runs the scripts.
+
+diff --git a/ocaml/xenopsd/xc/device.ml b/ocaml/xenopsd/xc/device.ml
+index b100eb8..eb9cc9c 100644
+--- a/ocaml/xenopsd/xc/device.ml
++++ b/ocaml/xenopsd/xc/device.ml
+@@ -376,7 +376,10 @@ module Generic = struct
+   let hard_shutdown_complete ~xs (x : device) =
+     if is_qdisk_or_9pfs x then
+       safe_rm ~xs (Hotplug.path_written_by_hotplug_scripts x) ;
+-    if run_hotplug_scripts x then
++    (* The frontend nodes are gone now. tapback (vbd3) then removes its whole
++       backend node and never writes Closed, also when xenopsd runs the
++       hotplug scripts. *)
++    if run_hotplug_scripts x && x.backend.kind <> Vbd "vbd3" then
+       backend_closed ~xs x
+     else
+       unplug_watch ~xs x

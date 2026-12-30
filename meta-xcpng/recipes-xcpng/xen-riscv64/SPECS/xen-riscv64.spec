@@ -9,14 +9,14 @@
 # so that xapi's BuildRequires (xen-devel, xen-dom0-libs-devel,
 # xen-ocaml-devel) resolve.
 
-%global rev ec5db06434
+%global rev 167abec908
 # First build: no debuginfo, find-debuginfo would also process the
 # hypervisor image in /boot
 %global debug_package %{nil}
 
 Name:    xen
 Version: 4.23.0
-Release: 0.riscv64.20261229.24.git%{rev}%{?dist}
+Release: 0.riscv64.20261230.28.git%{rev}%{?dist}
 Summary: Xen hypervisor and tools (RISC-V port, experimental)
 License: GPL-2.0-only AND LGPL-2.1-only AND MIT AND BSD-2-Clause
 URL:     https://gitlab.com/gounthar/xen
@@ -223,6 +223,13 @@ done
 %{python3_sitearch}/*
 
 %changelog
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261230.28
+- Memory of a VM: write a new page table before the entry that points to it, and
+  don't read past the end of a table when it is freed
+- Two fixes from Xen's staging branch: an atomic compare and exchange with a
+  negative old value didn't store the new one but reported success, and an
+  exchange of a negative 8 or 16-bit value changed the bytes beside it
+
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 4.23.0-0.riscv64.20261229.24
 - The early boot messages of a VM with a stock kernel reach Xen's log, with
   earlycon=sbi for the VM and guest_loglvl=all for Xen

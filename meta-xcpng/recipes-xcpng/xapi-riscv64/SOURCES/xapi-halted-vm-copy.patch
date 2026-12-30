@@ -13,6 +13,11 @@ copy.
 The copied VDI itself becomes the disk of the VM. DATA.copy destroys it
 and returns a snapshot of it.
 
+The disks of a halted VM are deleted on the first host as the last step,
+when the VM is complete on the other one. XAPI did it earlier. An error
+there, or after it, made XAPI delete the copy as well. Now such an error is
+logged, and the disk stays behind.
+
 For all moves: a disk whose copy fails is now destroyed on the receiving
 side, and a disk gets its content_id before the copy, not after it.
 
@@ -440,7 +445,7 @@ index a102185..eb81767 100644
      -> sr:Storage_interface.sr
      -> vdi:Storage_interface.vdi
 diff --git a/ocaml/xapi/xapi_vm_migrate.ml b/ocaml/xapi/xapi_vm_migrate.ml
-index f39f45d..43027a2 100644
+index f39f45d..fff6499 100644
 --- a/ocaml/xapi/xapi_vm_migrate.ml
 +++ b/ocaml/xapi/xapi_vm_migrate.ml
 @@ -854,8 +854,131 @@ let vdi_filter __context allow_mirror vbd =
@@ -572,8 +577,8 @@ index f39f45d..43027a2 100644
 +    )
 +    mirror_records
 +
-+let vdi_copy_fun ~vm ~disks_to_keep ~copied __context dbg vdi_map remote
-+    is_intra_pool remote_vdis so_far total_size copy vconf continuation =
++let vdi_copy_fun ~vm ~disks_to_keep ~copied ~sources __context dbg vdi_map
++    remote is_intra_pool remote_vdis so_far total_size copy vconf continuation =
    TaskHelper.exn_if_cancelling ~__context ;
    let dest_sr_ref = List.assoc vconf.vdi vdi_map in
    let dest_sr_uuid =
@@ -595,7 +600,29 @@ index f39f45d..43027a2 100644
          SMAPI.DATA.copy dbg vconf.sr vconf.location vconf.copy_vm remote.sm_url
            dest_sr is_intra_pool
        else
-@@ -1278,7 +1410,8 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
+@@ -1104,10 +1236,17 @@ let vdi_copy_fun __context dbg vdi_map remote is_intra_pool remote_vdis so_far
+       | None ->
+           ()
+       ) ;
+-      if mirror && not (Xapi_fist.storage_motion_keep_vdi () || copy) then
+-        Helpers.call_api_functions ~__context (fun rpc session_id ->
+-            XenAPI.VDI.destroy ~rpc ~session_id ~self:vconf.vdi
+-        ) ;
++      if mirror && not (Xapi_fist.storage_motion_keep_vdi () || copy) then (
++        match sources with
++        | Some l ->
++            (* The caller deletes it when nothing else can fail: an exception
++               here makes with_remote_vdi delete the copy, too *)
++            l := vconf.vdi :: !l
++        | None ->
++            Helpers.call_api_functions ~__context (fun rpc session_id ->
++                XenAPI.VDI.destroy ~rpc ~session_id ~self:vconf.vdi
++            )
++      ) ;
+       result
+     with e ->
+       error "Catch error in post_mirror: %s" (Printexc.to_string e) ;
+@@ -1278,7 +1417,8 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
             ]
           )
        ) ;
@@ -605,11 +632,14 @@ index f39f45d..43027a2 100644
    check_vdi_map ~__context vms_vdis vdi_map ;
    let vif_map =
      if is_intra_pool then
-@@ -1415,6 +1548,12 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
+@@ -1415,6 +1555,15 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
    let queue_name = queue_of_vm ~__context ~self:vm in
    let module XenopsAPI = (val make_client queue_name : XENOPS) in
    let remote_vdis = ref [] in
 +  let copied = ref [] in
++  (* The disks which a halted VM leaves behind. No datapath holds them or their
++     copies, so nothing stops a late failure from deleting both. *)
++  let sources = if mirror then None else Some (ref []) in
 +  (* The copies of the VM's own disks become its disks. Snapshots and suspend
 +     images are copied as before. *)
 +  let disks_to_keep =
@@ -618,14 +648,14 @@ index f39f45d..43027a2 100644
    let ha_always_run_reset =
      (not is_intra_pool) && Db.VM.get_ha_always_run ~__context ~self:vm
    in
-@@ -1445,11 +1584,15 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
+@@ -1445,11 +1594,15 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
      let so_far = ref 0L in
      let new_vm =
        with_many
 -        (vdi_copy_fun __context dbg vdi_map remote is_intra_pool remote_vdis
 -           so_far total_size copy
-+        (vdi_copy_fun ~vm ~disks_to_keep ~copied __context dbg vdi_map
-+           remote is_intra_pool remote_vdis so_far total_size copy
++        (vdi_copy_fun ~vm ~disks_to_keep ~copied ~sources __context dbg
++           vdi_map remote is_intra_pool remote_vdis so_far total_size copy
          )
          all_vdis
        @@ fun all_map ->
@@ -636,7 +666,32 @@ index f39f45d..43027a2 100644
        let was_from vmap =
          List.exists (fun vconf -> vconf.vdi = vmap.mr_local_vdi_reference)
        in
-@@ -1808,12 +1951,16 @@ let assert_can_migrate ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~options
+@@ -1718,9 +1871,22 @@ let migrate_send' ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~vgpu_map
+         vm_and_snapshots
+         |> List.concat_map (fun self -> Db.VM.get_VTPMs ~__context ~self)
+       in
+-      List.iter (fun self -> Xapi_vtpm.destroy ~__context ~self) vtpms ;
+-      List.iter (fun self -> Db.VM.destroy ~__context ~self) vm_and_snapshots
++      List.iter (fun self -> Xapi_vtpm.destroy ~__context ~self) vtpms
++    ) ;
++    (* The VM is complete on the other side. A disk that can't be deleted here
++       is only a leftover. *)
++    Option.fold ~none:[] ~some:(fun l -> List.rev !l) sources
++    |> List.iter (fun self ->
++        try
++          Helpers.call_api_functions ~__context (fun rpc session_id ->
++              XenAPI.VDI.destroy ~rpc ~session_id ~self
++          )
++        with e ->
++          error "%s: the moved disk %s stays behind on this host: %s"
++            __FUNCTION__ (Ref.string_of self) (Printexc.to_string e)
+     ) ;
++    if (not is_intra_pool) && not copy then
++      List.iter (fun self -> Db.VM.destroy ~__context ~self) vm_and_snapshots ;
+     SMPERF.debug "vm.migrate_send exiting vm:%s" vm_uuid ;
+     new_vm
+   with e -> (
+@@ -1808,12 +1974,16 @@ let assert_can_migrate ~__context ~vm ~dest ~live:_ ~vdi_map ~vif_map ~options
    in
    (* Check that all VDIs are mapped. *)
    let vbds = Db.VM.get_VBDs ~__context ~self:vm in

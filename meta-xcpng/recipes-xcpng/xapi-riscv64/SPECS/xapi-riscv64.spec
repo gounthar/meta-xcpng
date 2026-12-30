@@ -102,7 +102,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.52.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.57.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -277,7 +277,7 @@ Requires: squeezed
 Requires: initscripts
 Requires: hwdata
 Requires: stunnel >= 5.55
-Requires: vhd-tool
+Requires: vhd-tool = %{version}-%{release}
 Requires: qcow-stream-tool
 Requires: libffi
 Requires: busybox
@@ -1724,6 +1724,11 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.57
+- A halted VM that moves to another host: delete its disks on the first host as
+  the last step. A late error deleted the copies, too
+- xapi-core needs the vhd-tool of the same build
+
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.52
 - Move a halted VM with its disks to another host, also when the storage has no
   mirror

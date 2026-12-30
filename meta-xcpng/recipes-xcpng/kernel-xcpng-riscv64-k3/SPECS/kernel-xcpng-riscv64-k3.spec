@@ -9,7 +9,7 @@
 
 %global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 20
+%global pkgrel 21
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -67,6 +67,8 @@ Patch16:  0017-media-spacemit-vpu_k3-don-t-hang-when-the-driver-is-.patch
 Patch17:  0018-soc-spacemit-k3-pm_domain-don-t-use-freed-memory-at-.patch
 Patch18:  0019-media-spacemit-vpu_k3-don-t-offer-to-unbind-the-driv.patch
 Patch19:  0020-soc-spacemit-k3-pm_domain-protect-the-list-of-device.patch
+# A checksum read up to 7 bytes too far, under Xen that can stop dom0
+Patch20:  0021-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -140,6 +142,7 @@ together, so that a host can go back to the one before.
 %patch -P 17 -p1
 %patch -P 18 -p1
 %patch -P 19 -p1
+%patch -P 20 -p1
 
 %build
 %{newer_binutils}
@@ -235,6 +238,10 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.21
+- Network traffic can no longer stop dom0 by chance: a checksum read up to
+  7 bytes past its data, also into a page that dom0 had given back to Xen
+
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.20
 - Destroying a big VM no longer blocks a CPU of dom0: full preemption is on,
   and Linux can interrupt the long call to Xen. preempt=voluntary on the kernel's

@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 20
+%global pkgrel 21
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -76,6 +76,8 @@ Patch14: 0015-riscv-xen-send-Xen-its-own-time-with-dom0-s-date.patch
 Patch15: 0016-xen-gntdev-add-a-way-to-limit-a-file-descriptor.patch
 # ... and must not make dom0 write to a page mapped read-only: Xen ends dom0 then
 Patch16: 0017-xen-gntdev-don-t-write-to-read-only-grants.patch
+# A checksum read up to 7 bytes too far, under Xen that can stop dom0
+Patch17: 0018-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -137,6 +139,7 @@ together, so that a host can go back to the one before.
 %patch -P 14 -p1
 %patch -P 15 -p1
 %patch -P 16 -p1
+%patch -P 17 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -236,6 +239,10 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.21
+- Network traffic can no longer stop dom0 by chance: a checksum read up to
+  7 bytes past its data, also into a page that dom0 had given back to Xen
+
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.20
 - Destroying a big VM no longer blocks a CPU of dom0: full preemption is on,
   and Linux can interrupt the long call to Xen. preempt=none on the kernel's

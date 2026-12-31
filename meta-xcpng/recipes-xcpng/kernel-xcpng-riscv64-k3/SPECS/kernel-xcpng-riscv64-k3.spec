@@ -9,7 +9,7 @@
 
 %global rev 5c186f7793f4
 %global krel 0.k3.20261231.git%{rev}
-%global pkgrel 25
+%global pkgrel 26
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -73,6 +73,9 @@ Patch20:  0021-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
 Patch21: 0022-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
 # Another device could find the K3's power domain "not to be switched" for a moment
 Patch22: 0023-soc-spacemit-k3-pm_domain-set-the-level-before-the-d.patch
+# An interrupt that is freed while it moves to another CPU could crash dom0
+# (gounthar/xcpng-riscv64-stack#556)
+Patch23: 0024-irqchip-riscv-imsic-vector-lifetime.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -149,6 +152,7 @@ together, so that a host can go back to the one before.
 %patch -P 20 -p1
 %patch -P 21 -p1
 %patch -P 22 -p1
+%patch -P 23 -p1
 
 %build
 %{newer_binutils}
@@ -244,6 +248,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.k3.20261231.git5c186f7793f4.26
+- Fix a crash when an interrupt is freed while it is moving to another CPU
+
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.k3.20261231.git5c186f7793f4.25
 - Linux 6.18.71 instead of 6.18.3, merged into the board vendor's tree
 - The options BT_BNEP and BT_HIDP are modules, as this version requires

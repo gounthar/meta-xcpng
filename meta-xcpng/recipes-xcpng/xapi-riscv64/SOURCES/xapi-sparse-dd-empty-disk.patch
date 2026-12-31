@@ -1,0 +1,28 @@
+Subject: sparse_dd: report 100% for a disk without data
+
+The progress of an empty disk was 0/0. int_of_float turns that NaN into 0 on
+x86 and Arm. That is the value it had before, so nothing was printed. On
+RISC-V it gives -1, "Progress: nan" goes to XAPI, and XAPI stops the copy: a
+running VM with an empty VHD could not move to another host.
+
+diff --git a/ocaml/vhd-tool/cli/sparse_dd.ml b/ocaml/vhd-tool/cli/sparse_dd.ml
+index ab8d879..571b41b 100644
+--- a/ocaml/vhd-tool/cli/sparse_dd.ml
++++ b/ocaml/vhd-tool/cli/sparse_dd.ml
+@@ -504,7 +504,15 @@ let _ =
+   in
+   progress_cb 0. ;
+   let progress total_work work_done =
+-    let fraction = Int64.(to_float work_done /. to_float total_work) in
++    (* An empty disk has no work: 0/0 is NaN, and what int_of_float makes of
++       that depends on the CPU. On RISC-V it is not 0, so "Progress: nan" was
++       printed, which stops the copy in xapi. *)
++    let fraction =
++      if total_work = 0L then
++        1.
++      else
++        Int64.(to_float work_done /. to_float total_work)
++    in
+     progress_cb fraction
+   in
+   let t =

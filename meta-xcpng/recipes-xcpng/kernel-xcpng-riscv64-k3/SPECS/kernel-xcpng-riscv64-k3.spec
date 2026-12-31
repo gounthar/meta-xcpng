@@ -1,15 +1,15 @@
 # Linux for a Xen dom0 on boards with the SpacemiT K3: the vendor's 6.18.3 tree
-# (tag k3-br-v1.0.10) plus the RISC-V Xen support and our fixes. The tree is
-# branch k3/dom0-1225a of gounthar/linux-xen-riscv, which has every patch but
+# (tag k3-br-v1.0.10) merged with Linux 6.18.71, plus the RISC-V Xen support and our fixes. The tree is
+# branch k3/dom0-1231 of gounthar/linux-xen-riscv, which has every patch but
 # the ones below as a commit.
 #
 # kernel-xcpng-riscv64 has no drivers for this board. The config is the one that
 # the lab's K3 dom0 runs, with its drivers built in, plus the options that a
 # server expects (Source2, the same file as in kernel-xcpng-riscv64).
 
-%global rev c3471ddafd4d
-%global krel 0.k3.20261225.git%{rev}
-%global pkgrel 24
+%global rev 5c186f7793f4
+%global krel 0.k3.20261231.git%{rev}
+%global pkgrel 25
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -29,11 +29,11 @@ k=${i:-$k} \
 if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
 
 Name:    kernel-xcpng-riscv64-k3
-Version: 6.18.3
+Version: 6.18.71
 Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on the SpacemiT K3 (experimental)
 License: GPL-2.0-only
-URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1225a
+URL:     https://github.com/gounthar/linux-xen-riscv/tree/k3/dom0-1231
 Source0: linux-xen-riscv64-k3-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64-k3.config
 Source2: kernel-xcpng-riscv64-server.config
@@ -244,6 +244,10 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.k3.20261231.git5c186f7793f4.25
+- Linux 6.18.71 instead of 6.18.3, merged into the board vendor's tree
+- The options BT_BNEP and BT_HIDP are modules, as this version requires
+
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.24
 - Lazy preemption instead of full: the pauses stay as short when a big VM is
   destroyed. preempt=full or preempt=none on the kernel's command line changes it

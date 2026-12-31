@@ -21,7 +21,7 @@
 
 %global rev 427dedb58
 %global krel 0.riscv64.20261231.git%{rev}
-%global pkgrel 23
+%global pkgrel 24
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -81,6 +81,9 @@ Patch16: 0017-xen-gntdev-don-t-write-to-read-only-grants.patch
 Patch17: 0018-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
 # dom0 gets its memory back when a VM with a screen ends
 Patch18: 0019-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
+# An interrupt that is freed while its move to another CPU is pending stops the
+# kernel. From the linux-riscv list, not merged yet (stack issue 556)
+Patch19: 0020-irqchip-riscv-imsic-vector-lifetime.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -144,6 +147,7 @@ together, so that a host can go back to the one before.
 %patch -P 16 -p1
 %patch -P 17 -p1
 %patch -P 18 -p1
+%patch -P 19 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -243,6 +247,16 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.24
+- An interrupt that is freed while it moves to another CPU no longer stops the
+  kernel, on machines with an IMSIC such as the V100 (5 patches by Zhanpeng
+  Zhang from the linux-riscv list, not merged in Linux yet)
+- Lazy preemption instead of full: the pauses stay as short when a big VM is
+  destroyed, and small random writes in dom0 lose a little less speed.
+  preempt=full or preempt=none on the kernel's command line changes it
+- Correction to release 20: a CPU of dom0 that hangs is not only logged.
+  XCP-ng's settings turn that report into a panic, and the host restarts
+
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.23
 - Linux 6.18.71, the current stable release of 6.18. Until now this was 6.18.0
   without any of the later fixes. Our own commits and patches are the same

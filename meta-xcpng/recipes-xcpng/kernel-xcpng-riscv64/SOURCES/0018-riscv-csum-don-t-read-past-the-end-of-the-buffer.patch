@@ -1,0 +1,68 @@
+From e35d98be5196b75d5dbdd611b4222b7eada6e143 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Wed, 30 Dec 2026 12:08:51 +0100
+Subject: [PATCH] riscv: csum: don't read past the end of the buffer
+
+On a CPU with fast unaligned accesses, do_csum() reads 8 bytes at a time
+from the unaligned start. The last read goes up to 7 bytes past the end.
+If the buffer ends at the end of a page, that is the next page.
+
+In a Xen dom0 the next page can be a hole: memory in the balloon, or given
+up for grant mappings. Seen in QEMU while a VM's disks were copied over
+the network: the buffer ended at the page end, the last read was at
+...907ff9, and Xen stopped dom0 for a load at ...908000.
+
+Use the aligned version unless the buffer starts aligned. It only reads
+words that hold a byte of the buffer.
+
+Tested in user space with the function next to a forbidden page, 17,600
+buffers: 5,600 read into that page before, none now, and all sums match a
+plain reference. Speed was not measured.
+
+Fixes: a04c192eabfb ("riscv: Add checksum library")
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ arch/riscv/lib/csum.c | 19 ++++++++-----------
+ 1 file changed, 8 insertions(+), 11 deletions(-)
+
+diff --git a/arch/riscv/lib/csum.c b/arch/riscv/lib/csum.c
+index 9408f50ca59a..50ec4bf6aa51 100644
+--- a/arch/riscv/lib/csum.c
++++ b/arch/riscv/lib/csum.c
+@@ -217,8 +217,8 @@ no_zbb:
+ }
+ 
+ /*
+- * Does not perform alignment, should only be used if machine has fast
+- * misaligned accesses, or when buff is known to be aligned.
++ * Does not perform alignment, should only be used when buff is known to be
++ * aligned.
+  */
+ static inline __no_sanitize_address unsigned int
+ do_csum_no_alignment(const unsigned char *buff, int len)
+@@ -294,16 +294,13 @@ unsigned int do_csum(const unsigned char *buff, int len)
+ 		return 0;
+ 
+ 	/*
+-	 * Significant performance gains can be seen by not doing alignment
+-	 * on machines with fast misaligned accesses.
+-	 *
+-	 * There is some duplicate code between the "with_alignment" and
+-	 * "no_alignment" implmentations, but the overlap is too awkward to be
+-	 * able to fit in one function without introducing multiple static
+-	 * branches. The largest chunk of overlap was delegated into the
+-	 * do_csum_common function.
++	 * Only read aligned words. From an unaligned start, the last read of
++	 * do_csum_no_alignment() goes up to 7 bytes past the end, and so into
++	 * the next page if the buffer ends there. That page may not exist: a
++	 * Xen dom0 has holes in its RAM where it gave pages to the balloon or
++	 * to grant mappings, and Xen stops dom0 when it reads one.
+ 	 */
+-	if (has_fast_unaligned_accesses() || (((unsigned long)buff & OFFSET_MASK) == 0))
++	if (((unsigned long)buff & OFFSET_MASK) == 0)
+ 		return do_csum_no_alignment(buff, len);
+ 
+ 	return do_csum_with_alignment(buff, len);
+-- 
+2.47.3
+

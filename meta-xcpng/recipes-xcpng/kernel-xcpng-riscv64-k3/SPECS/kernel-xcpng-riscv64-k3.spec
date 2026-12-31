@@ -9,7 +9,7 @@
 
 %global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 18
+%global pkgrel 22
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -62,6 +62,15 @@ Patch13:  0014-media-spacemit-vpu_k3-close-a-hung-session-after-3-s.patch
 # no endless wait when the codec powers up, and errors from probe
 Patch14:  0015-media-spacemit-vpu_k3-don-t-wait-forever-when-the-co.patch
 Patch15:  0016-media-spacemit-vpu_k3-report-errors-from-probe.patch
+# an unbind of the codec hung, used freed memory, or crashed with an open file
+Patch16:  0017-media-spacemit-vpu_k3-don-t-hang-when-the-driver-is-.patch
+Patch17:  0018-soc-spacemit-k3-pm_domain-don-t-use-freed-memory-at-.patch
+Patch18:  0019-media-spacemit-vpu_k3-don-t-offer-to-unbind-the-driv.patch
+Patch19:  0020-soc-spacemit-k3-pm_domain-protect-the-list-of-device.patch
+# A checksum read up to 7 bytes too far, under Xen that can stop dom0
+Patch20:  0021-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
+# dom0 gets its memory back when a VM with a screen ends
+Patch21: 0022-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -131,6 +140,12 @@ together, so that a host can go back to the one before.
 %patch -P 13 -p1
 %patch -P 14 -p1
 %patch -P 15 -p1
+%patch -P 16 -p1
+%patch -P 17 -p1
+%patch -P 18 -p1
+%patch -P 19 -p1
+%patch -P 20 -p1
+%patch -P 21 -p1
 
 %build
 %{newer_binutils}
@@ -226,6 +241,26 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.22
+- dom0 gets its memory back at once after a VM whose memory it had mapped, for
+  example one with a virtual screen, has ended. It took up to an hour before
+
+* Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.21
+- Network traffic can no longer stop dom0 by chance: a checksum read up to
+  7 bytes past its data, also into a page that dom0 had given back to Xen
+
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.20
+- Destroying a big VM no longer blocks a CPU of dom0: full preemption is on,
+  and Linux can interrupt the long call to Xen. preempt=voluntary on the kernel's
+  command line goes back
+- Report a CPU that hangs in the kernel (soft lockup detector, it only logs)
+
+* Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.19
+- The video codec: its driver can't be unbound by hand any more, that hung or
+  crashed the host
+- The K3's power domains: don't use freed memory when a driver goes away
+  or while another device in the domain uses it
+
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.18
 - The video codec: no endless wait when it powers up, and probe reports errors
 - Drop the switch that fakes a hang

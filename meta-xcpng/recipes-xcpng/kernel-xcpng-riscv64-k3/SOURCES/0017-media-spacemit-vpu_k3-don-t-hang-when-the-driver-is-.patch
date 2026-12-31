@@ -1,0 +1,108 @@
+From 14fe737e2eb1388b87f72e9b0c4a5d28bfd8dfe3 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Tue, 29 Dec 2026 18:31:44 +0100
+Subject: [PATCH 17/19] media: spacemit: vpu_k3: don't hang when the driver is
+ unbound
+
+Every firmware binary in the cache holds a reference to the cache. At
+an unbind the thread "fw_cache" frees the last binary, and with it the
+last reference to the cache. cache_release() then calls kthread_stop()
+on the thread that it runs in, which waits for itself forever.
+mvx_if_destroy() waits for the cache, so the unbind never returns. The
+host can't restart either, because the restart needs the lock of the
+device.
+
+Stop the thread before the last reference goes, and free the binaries
+from mvx_fw_cache_destruct(). It waits for a binary that is still
+loading or in use.
+
+Take the mutex of the cache without looking at signals: a signal during
+the unbind would otherwise leave the binaries in the list.
+
+When mvx_fw_cache_construct() failed, it dropped the reference to the
+parent twice, and it called kthread_stop() with an error pointer if the
+thread couldn't start. Both are gone now.
+
+Tested on a K3: five times unbind and bind, 4 to 8 ms each, and a right
+decode after each. Without this change the first unbind hung.
+
+Fixes: a67c25ef697d ("media: vpu: add vpu driver for K3")
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ .../spacemit/vpu_k3/if/mvx_firmware_cache.c   | 30 ++++++++++++++-----
+ 1 file changed, 22 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/media/platform/spacemit/vpu_k3/if/mvx_firmware_cache.c b/drivers/media/platform/spacemit/vpu_k3/if/mvx_firmware_cache.c
+index 3f2e2bec18d7..259b0be84cdf 100644
+--- a/drivers/media/platform/spacemit/vpu_k3/if/mvx_firmware_cache.c
++++ b/drivers/media/platform/spacemit/vpu_k3/if/mvx_firmware_cache.c
+@@ -536,7 +536,6 @@ static void cache_release(struct kobject *kobj)
+ {
+ 	struct mvx_fw_cache *cache = kobj_to_fw_cache(kobj);
+ 
+-	kthread_stop(cache->cache_thread);
+ 	kobject_put(cache->kobj_parent);
+ }
+ 
+@@ -546,15 +545,14 @@ static struct kobj_type cache_ktype = {
+ 	.default_groups = cache_groups
+ };
+ 
+-static void cache_update(struct mvx_fw_cache *cache)
++/* Free the firmware binaries that nobody uses. Returns true when none is left. */
++static bool cache_update(struct mvx_fw_cache *cache)
+ {
+ 	struct mvx_fw_bin *fw_bin;
+ 	struct mvx_fw_bin *tmp;
+-	int ret;
++	bool empty;
+ 
+-	ret = mutex_lock_interruptible(&cache->mutex);
+-	if (ret != 0)
+-		return;
++	mutex_lock(&cache->mutex);
+ 
+ 	list_for_each_entry_safe(fw_bin, tmp, &cache->fw_bin_list, cache_head) {
+ 		int ref;
+@@ -564,7 +562,10 @@ static void cache_update(struct mvx_fw_cache *cache)
+ 			kobject_put(&fw_bin->kobj);
+ 	}
+ 
++	empty = list_empty(&cache->fw_bin_list);
+ 	mutex_unlock(&cache->mutex);
++
++	return empty;
+ }
+ 
+ static int cache_thread(void *v)
+@@ -606,12 +607,25 @@ int mvx_fw_cache_construct(struct mvx_fw_cache *cache, struct device *dev, struc
+ 	return 0;
+ 
+ kobj_put:
++	/* cache_release() drops the reference to the parent. */
+ 	kobject_put(&cache->kobj);
+-	kobject_put(cache->kobj_parent);
+ 	return -EFAULT;
+ }
+ 
+-void mvx_fw_cache_destruct(struct mvx_fw_cache *cache) { kobject_put(&cache->kobj); }
++void mvx_fw_cache_destruct(struct mvx_fw_cache *cache)
++{
++	/*
++	 * Every firmware binary holds a reference to the cache. If the thread
++	 * freed the last binary after the put below, it would release the cache
++	 * that it works on, so stop it first and free the binaries here. One
++	 * that is still loading or in use goes when its user is done.
++	 */
++	kthread_stop(cache->cache_thread);
++	while (!cache_update(cache))
++		msleep(20);
++
++	kobject_put(&cache->kobj);
++}
+ 
+ int mvx_fw_cache_get(struct mvx_fw_cache *cache, enum mvx_format format, enum mvx_direction dir,
+ 		     struct mvx_fw_event *event, struct mvx_hw_ver *hw_ver, bool securevideo)
+-- 
+2.47.3
+

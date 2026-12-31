@@ -21,7 +21,7 @@
 
 %global rev 427dedb58
 %global krel 0.riscv64.20261231.git%{rev}
-%global pkgrel 24
+%global pkgrel 25
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -82,7 +82,7 @@ Patch17: 0018-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
 # dom0 gets its memory back when a VM with a screen ends
 Patch18: 0019-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
 # An interrupt that is freed while its move to another CPU is pending stops the
-# kernel. From the linux-riscv list, not merged yet (stack issue 556)
+# kernel. From the linux-riscv list, not merged yet
 Patch19: 0020-irqchip-riscv-imsic-vector-lifetime.patch
 ExclusiveArch: riscv64
 
@@ -247,6 +247,11 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.25
+- Suspending and resuming a VM is no longer slowed down by the change of
+  release 22: dom0 still takes its memory back after a VM has ended, but it
+  looks at most every two seconds instead of after each small step
+
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.24
 - An interrupt that is freed while it moves to another CPU no longer stops the
   kernel, on machines with an IMSIC such as the V100 (5 patches by Zhanpeng

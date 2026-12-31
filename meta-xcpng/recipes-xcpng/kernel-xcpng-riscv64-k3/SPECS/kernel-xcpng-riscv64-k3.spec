@@ -9,7 +9,7 @@
 
 %global rev c3471ddafd4d
 %global krel 0.k3.20261225.git%{rev}
-%global pkgrel 22
+%global pkgrel 24
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -71,6 +71,8 @@ Patch19:  0020-soc-spacemit-k3-pm_domain-protect-the-list-of-device.patch
 Patch20:  0021-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
 # dom0 gets its memory back when a VM with a screen ends
 Patch21: 0022-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
+# Another device could find the K3's power domain "not to be switched" for a moment
+Patch22: 0023-soc-spacemit-k3-pm_domain-set-the-level-before-the-d.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -146,6 +148,7 @@ together, so that a host can go back to the one before.
 %patch -P 19 -p1
 %patch -P 20 -p1
 %patch -P 21 -p1
+%patch -P 22 -p1
 
 %build
 %{newer_binutils}
@@ -241,6 +244,15 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.24
+- Lazy preemption instead of full: the pauses stay as short when a big VM is
+  destroyed. preempt=full or preempt=none on the kernel's command line changes it
+- Set the level of a device before it is in the list of its power domain, so
+  that switching the domain on for another device can't be skipped
+- Correction to release 20: a CPU of dom0 that hangs is not only logged.
+  XCP-ng's settings turn that report into a panic, and the host restarts
+- There is no release 23 of this kernel. The number follows the server kernel
+
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.3-0.k3.20261225.gitc3471ddafd4d.22
 - dom0 gets its memory back at once after a VM whose memory it had mapped, for
   example one with a virtual screen, has ended. It took up to an hour before

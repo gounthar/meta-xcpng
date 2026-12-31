@@ -20,7 +20,7 @@
 
 %global rev e42e2d799
 %global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 21
+%global pkgrel 22
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -78,6 +78,8 @@ Patch15: 0016-xen-gntdev-add-a-way-to-limit-a-file-descriptor.patch
 Patch16: 0017-xen-gntdev-don-t-write-to-read-only-grants.patch
 # A checksum read up to 7 bytes too far, under Xen that can stop dom0
 Patch17: 0018-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
+# dom0 gets its memory back when a VM with a screen ends
+Patch18: 0019-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -140,6 +142,7 @@ together, so that a host can go back to the one before.
 %patch -P 15 -p1
 %patch -P 16 -p1
 %patch -P 17 -p1
+%patch -P 18 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -239,6 +242,10 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.22
+- dom0 gets its memory back at once after a VM whose memory it had mapped, for
+  example one with a virtual screen, has ended. It took up to an hour before
+
 * Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.21
 - Network traffic can no longer stop dom0 by chance: a checksum read up to
   7 bytes past its data, also into a page that dom0 had given back to Xen

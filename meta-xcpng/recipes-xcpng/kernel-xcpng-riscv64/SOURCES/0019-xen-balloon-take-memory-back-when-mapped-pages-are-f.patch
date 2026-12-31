@@ -1,0 +1,52 @@
+From 0521d597b5d7fa74f7688fbe773e550aee279914 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 31 Dec 2026 00:43:41 +0100
+Subject: [PATCH] xen/balloon: take memory back when mapped pages are freed
+
+Pages for foreign mappings come from the balloon, and dom0 gives up its
+own memory for them if the balloon is empty. The balloon thread then sees
+a credit but no ballooned page to fill, so reserve_additional_memory()
+returns BP_ECANCELED (without memory hotplug). In that state the thread
+only wakes up when the credit changes, or after an hour.
+
+xen_free_ballooned_pages() puts the pages back and wakes the thread, but
+the credit is the same as before: the thread goes on sleeping, and dom0
+lacks the memory for up to an hour. Changing the target brings it back
+in seconds.
+
+Let the thread look again when pages come back.
+
+Seen on a SpacemiT K3: 595 MB missing after a VM with many mappings had
+ended, back within 4 s after a change of the target by 4 KiB.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ drivers/xen/balloon.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/xen/balloon.c b/drivers/xen/balloon.c
+index 49c3f9926394..d5e89d73ef25 100644
+--- a/drivers/xen/balloon.c
++++ b/drivers/xen/balloon.c
+@@ -671,9 +671,16 @@ void xen_free_ballooned_pages(unsigned int nr_pages, struct page **pages)
+ 
+ 	balloon_stats.target_unpopulated -= nr_pages;
+ 
+-	/* The balloon may be too large now. Shrink it if needed. */
+-	if (current_credit())
++	/*
++	 * The balloon may be too large now. Shrink it if needed. The thread
++	 * may have given up because all ballooned pages were in use. Pages
++	 * coming back don't change the credit, so make it look again.
++	 */
++	if (current_credit()) {
++		if (balloon_state == BP_ECANCELED)
++			balloon_state = BP_DONE;
+ 		wake_up(&balloon_thread_wq);
++	}
+ 
+ 	mutex_unlock(&balloon_mutex);
+ }
+-- 
+2.47.3
+

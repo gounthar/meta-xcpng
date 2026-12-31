@@ -250,6 +250,7 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 %changelog
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.k3.20261231.git5c186f7793f4.26
 - Fix a crash when an interrupt is freed while it is moving to another CPU
+- Suspend and resume a VM faster: take memory back at most every 2 s
 
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.k3.20261231.git5c186f7793f4.25
 - Linux 6.18.71 instead of 6.18.3, merged into the board vendor's tree

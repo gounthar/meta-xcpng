@@ -2,7 +2,7 @@
 # Duc's linux-xen-riscv 6.18-xen-guest-support branch, 048308d86) plus the
 # gounthar/xcpng-riscv64 fixes under review there (PRs #2-#5: gnttab init,
 # unmap_domain_gfn_range, kbdfront in xen_defconfig, upcall ack). The tree
-# is branch dom0/all-fixes-20261007 of gounthar/linux-xen-riscv, its 21 commits
+# is branch dom0/all-fixes-6.18.71 of gounthar/linux-xen-riscv, its 21 commits
 # moved from Linux 6.18.0 to 6.18.71.
 #
 # kernel-xcpng (4.19, x86) does not apply here, and Kitten's own 6.12
@@ -42,7 +42,7 @@ Version: 6.18.71
 Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
-URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
+URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-6.18.71
 Source0: linux-xen-riscv64-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64.config
 Source2: kernel-xcpng-riscv64-server.config

@@ -2,7 +2,29 @@ From: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
 Subject: irqchip/riscv-imsic: Fix vector lifetime during IRQ migration (v2, 5 patches in one)
 
 Not merged in Linux on 31 December 2026. https://lore.kernel.org/linux-riscv/20261203123147.32183-1-zhangzhanpeng.jasper@bytedance.com/
-Two hunks adapted to 6.18.0 (imsic_handle_irq, irq-riscv-imsic-state.h).
+
+The five patches, each with its own tags:
+
+[1/5] irqchip/riscv-imsic: Cancel pending vector moves on IRQ teardown
+Fixes: 896f8e436f99 ("irqchip/riscv-imsic: Special handling for non-atomic device MSI update")
+Signed-off-by: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
+
+[2/5] irqchip/riscv-imsic: Complete pending vector moves on the outgoing CPU
+Fixes: 51611130d57d ("irqchip/riscv-imsic: Implement irq_force_complete_move() for IMSIC")
+Signed-off-by: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
+
+[3/5] irqchip/riscv-imsic: Wait for the matching vector move
+Fixes: 0f67911e821c ("irqchip/riscv-imsic: Separate next and previous pointers in IMSIC vector")
+Signed-off-by: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
+
+[4/5] irqchip/riscv-imsic: Finish vector retirement before IRQ reuse
+Signed-off-by: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
+
+[5/5] irqchip/riscv-imsic: Use the recorded temporary MSI ID at completion
+Signed-off-by: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
+
+[Bruno Verachten: joined the five patches into one, and adapted two hunks to
+Linux 6.18.71: imsic_handle_irq() and irq-riscv-imsic-state.h]
 ---
 diff --git a/drivers/irqchip/irq-riscv-imsic-early.c b/drivers/irqchip/irq-riscv-imsic-early.c
 index 2c4c682..e01100b 100644

@@ -35,7 +35,7 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
  3 files changed, 32 insertions(+), 1 deletion(-)
 
 diff --git a/sound/virtio/virtio_pcm.h b/sound/virtio/virtio_pcm.h
-index 5dd1b43b9493..f483d2367ebe 100644
+index 0f3a433175e49a27e50ab8897329b765406a3958..f2d50a3a413b5964c477ab2c8fa3c7a97224b163 100644
 --- a/sound/virtio/virtio_pcm.h
 +++ b/sound/virtio/virtio_pcm.h
 @@ -29,6 +29,8 @@ struct virtio_pcm_msg;
@@ -56,10 +56,10 @@ index 5dd1b43b9493..f483d2367ebe 100644
  	bool xfer_xrun;
  	bool stopped;
 diff --git a/sound/virtio/virtio_pcm_msg.c b/sound/virtio/virtio_pcm_msg.c
-index 9778020a7ba8..bac8763de77d 100644
+index d04763aba507ecd3a1e87c3a4a0f1ef585345820..8f24c7eb0020bc5666b9f64a93a25d4d75abd4c7 100644
 --- a/sound/virtio/virtio_pcm_msg.c
 +++ b/sound/virtio/virtio_pcm_msg.c
-@@ -313,6 +313,9 @@ static void virtsnd_pcm_msg_complete(struct virtio_pcm_msg *msg,
+@@ -332,6 +332,9 @@ static void virtsnd_pcm_msg_complete(struct virtio_pcm_msg *msg,
  	else
  		vss->hw_ptr += written_bytes - sizeof(msg->status);
  
@@ -70,18 +70,18 @@ index 9778020a7ba8..bac8763de77d 100644
  		vss->hw_ptr -= vss->buffer_bytes;
  
 diff --git a/sound/virtio/virtio_pcm_ops.c b/sound/virtio/virtio_pcm_ops.c
-index 6297a9c61e70..0a17a4844049 100644
+index 1091100a4c982b90e6a682e8a6e2548217b1012a..946cca96365508df73f20b7168e7732e8b76ce86 100644
 --- a/sound/virtio/virtio_pcm_ops.c
 +++ b/sound/virtio/virtio_pcm_ops.c
-@@ -296,6 +296,7 @@ static int virtsnd_pcm_prepare(struct snd_pcm_substream *substream)
+@@ -297,6 +297,7 @@ static int virtsnd_pcm_prepare(struct snd_pcm_substream *substream)
  	}
  
  	vss->xfer_xrun = false;
 +	vss->elapsed_bytes = 0;
  	vss->suspended = false;
  	vss->msg_count = 0;
- 
-@@ -440,10 +441,34 @@ static snd_pcm_uframes_t
+ 	virtsnd_pcm_msg_reset(vss);
+@@ -442,10 +443,34 @@ static snd_pcm_uframes_t
  virtsnd_pcm_pb_pointer(struct snd_pcm_substream *substream)
  {
  	struct virtio_pcm_substream *vss = snd_pcm_substream_chip(substream);

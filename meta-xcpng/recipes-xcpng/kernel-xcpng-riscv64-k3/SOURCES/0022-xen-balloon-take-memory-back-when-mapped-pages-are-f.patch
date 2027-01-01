@@ -1,49 +1,78 @@
-From 0521d597b5d7fa74f7688fbe773e550aee279914 Mon Sep 17 00:00:00 2001
+From cda596a04aed91802d2693d38d0002ea9752820d Mon Sep 17 00:00:00 2001
 From: Bruno Verachten <gounthar@gmail.com>
-Date: Thu, 31 Dec 2026 00:43:41 +0100
+Date: Thu, 31 Dec 2026 22:09:57 +0100
 Subject: [PATCH] xen/balloon: take memory back when mapped pages are freed
 
 Pages for foreign mappings come from the balloon, and dom0 gives up its
 own memory for them if the balloon is empty. The balloon thread then sees
 a credit but no ballooned page to fill, so reserve_additional_memory()
 returns BP_ECANCELED (without memory hotplug). In that state the thread
-only wakes up when the credit changes, or after an hour.
+only wakes up when the credit changes, or after an hour, and dom0 lacks
+the memory until then. Seen on a SpacemiT K3: 595 MB missing after a VM
+with many mappings had ended, back within 4 s after a change of the
+target by 4 KiB.
 
-xen_free_ballooned_pages() puts the pages back and wakes the thread, but
-the credit is the same as before: the thread goes on sleeping, and dom0
-lacks the memory for up to an hour. Changing the target brings it back
-in seconds.
-
-Let the thread look again when pages come back.
-
-Seen on a SpacemiT K3: 595 MB missing after a VM with many mappings had
-ended, back within 4 s after a change of the target by 4 KiB.
+So let the thread look again when pages come back, but not at once.
+Saving a domain maps and unmaps its memory in small batches. If the
+thread refills the pages after each batch, the next batch takes them
+from dom0 again, and both sides spin on balloon_mutex. On a SpacemiT V100
+that made suspend and resume of a 1 GiB VM about 40 % slower, with Linux
+6.18.0 and with 6.18.71. Look at most every two seconds.
 
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
- drivers/xen/balloon.c | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ drivers/xen/balloon.c | 26 ++++++++++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/xen/balloon.c b/drivers/xen/balloon.c
-index 49c3f9926394..d5e89d73ef25 100644
+index d4c99165b3a9..b36be202a8ad 100644
 --- a/drivers/xen/balloon.c
 +++ b/drivers/xen/balloon.c
-@@ -671,9 +671,16 @@ void xen_free_ballooned_pages(unsigned int nr_pages, struct page **pages)
+@@ -60,6 +60,7 @@
+ #include <linux/sysctl.h>
+ #include <linux/moduleparam.h>
+ #include <linux/jiffies.h>
++#include <linux/workqueue.h>
+ 
+ #include <asm/page.h>
+ #include <asm/tlb.h>
+@@ -653,6 +654,22 @@ int xen_alloc_ballooned_pages(unsigned int nr_pages, struct page **pages)
+ }
+ EXPORT_SYMBOL(xen_alloc_ballooned_pages);
+ 
++/*
++ * Let the balloon thread look for pages it can give back to the kernel. It may
++ * have given up because all ballooned pages were in use. Pages coming back
++ * don't change the credit, so it has to be told.
++ */
++static void balloon_recheck(struct work_struct *work)
++{
++	mutex_lock(&balloon_mutex);
++	if (balloon_state == BP_ECANCELED)
++		balloon_state = BP_DONE;
++	mutex_unlock(&balloon_mutex);
++
++	wake_up(&balloon_thread_wq);
++}
++static DECLARE_DELAYED_WORK(balloon_recheck_work, balloon_recheck);
++
+ /**
+  * xen_free_ballooned_pages - return pages retrieved with get_ballooned_pages
+  * @nr_pages: Number of pages
+@@ -671,9 +688,14 @@ void xen_free_ballooned_pages(unsigned int nr_pages, struct page **pages)
  
  	balloon_stats.target_unpopulated -= nr_pages;
  
 -	/* The balloon may be too large now. Shrink it if needed. */
--	if (current_credit())
 +	/*
-+	 * The balloon may be too large now. Shrink it if needed. The thread
-+	 * may have given up because all ballooned pages were in use. Pages
-+	 * coming back don't change the credit, so make it look again.
++	 * The balloon may be too large now. Shrink it if needed, but not at
++	 * once: saving a domain maps and unmaps its memory in small batches,
++	 * and the next batch would have to take the same pages from the kernel
++	 * again. Does nothing if the work is already pending.
 +	 */
-+	if (current_credit()) {
-+		if (balloon_state == BP_ECANCELED)
-+			balloon_state = BP_DONE;
- 		wake_up(&balloon_thread_wq);
-+	}
+ 	if (current_credit())
+-		wake_up(&balloon_thread_wq);
++		schedule_delayed_work(&balloon_recheck_work, 2 * HZ);
  
  	mutex_unlock(&balloon_mutex);
  }

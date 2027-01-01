@@ -2,8 +2,8 @@ Subject: don't read a VM's old messages to find the new ones
 
 After each operation on a VM, xe asks for the messages of this VM since the
 start of the operation. Message.get opened and parsed every message the VM
-ever had and compared the dates afterwards. A VM has two messages for each
-start and stop, so these got slower each time: on a K3, 1119 ms for a start at
+ever had and compared the dates afterwards. Each start and each stop adds a
+message, so these got slower each time: on a K3, 1119 ms for a start at
 first, 1289 ms after 160 starts, and 1147 ms with the old messages moved away.
 
 The files are named after the time of their message. Skip the older ones by
@@ -15,9 +15,9 @@ name, and keep the exact comparison for the rest.
    let class_symlink = class_symlink cls obj_uuid in
    if not (check_uuid ~__context ~cls ~uuid:obj_uuid) then
      raise Api_errors.(Server_error (uuid_invalid, [])) ;
-+  (* The name of a file is the time of its message, or a little later: see
-+     [write]. Skip the older files without opening them. The second of margin
-+     is for the rounding of the name. *)
++  (* The date in a file is cut to a whole second and its name is not, so the
++     name is never earlier: see [write]. Skip the older files without opening
++     them. The second is only a safety margin. *)
 +  let oldest = Date.to_unix_time since -. 1.0 in
    let msg =
      get_real_inner class_symlink

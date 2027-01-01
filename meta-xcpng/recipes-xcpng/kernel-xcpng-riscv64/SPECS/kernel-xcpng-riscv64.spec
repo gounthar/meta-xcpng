@@ -2,7 +2,7 @@
 # Duc's linux-xen-riscv 6.18-xen-guest-support branch, 048308d86) plus the
 # gounthar/xcpng-riscv64 fixes under review there (PRs #2-#5: gnttab init,
 # unmap_domain_gfn_range, kbdfront in xen_defconfig, upcall ack). The tree
-# is branch dom0/all-fixes-20261007 of gounthar/linux-xen-riscv, its 21 commits
+# is branch dom0/all-fixes-6.18.71 of gounthar/linux-xen-riscv, its 21 commits
 # moved from Linux 6.18.0 to 6.18.71.
 #
 # kernel-xcpng (4.19, x86) does not apply here, and Kitten's own 6.12
@@ -21,7 +21,7 @@
 
 %global rev 427dedb58
 %global krel 0.riscv64.20261231.git%{rev}
-%global pkgrel 25
+%global pkgrel 26
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -42,7 +42,7 @@ Version: 6.18.71
 Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
-URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-20261007
+URL:     https://github.com/gounthar/linux-xen-riscv/tree/dom0/all-fixes-6.18.71
 Source0: linux-xen-riscv64-%{rev}.tar.gz
 Source1: kernel-xcpng-riscv64.config
 Source2: kernel-xcpng-riscv64-server.config
@@ -84,6 +84,8 @@ Patch18: 0019-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
 # An interrupt that is freed while its move to another CPU is pending stops the
 # kernel. From the linux-riscv list, not merged yet
 Patch19: 0020-irqchip-riscv-imsic-vector-lifetime.patch
+# A VM with a sound card lost grant frames at each suspend and live move
+Patch20: 0021-ALSA-virtio-unmap-the-buffers-of-a-stopped-device.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -148,6 +150,7 @@ together, so that a host can go back to the one before.
 %patch -P 17 -p1
 %patch -P 18 -p1
 %patch -P 19 -p1
+%patch -P 20 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -247,6 +250,14 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.26
+- A VM with a virtual sound card no longer loses grant frames at each suspend
+  and live move. Its sound was gone after about 30 of them. This works for VMs
+  that run this kernel, and needs the QEMU package of the same round
+- Removing such a sound card while it plays no longer crashes the VM's kernel
+- The five IMSIC patches of release 24 have their author's sign-offs in the
+  source package
+
 * Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.25
 - Suspending and resuming a VM is no longer slowed down by the change of
   release 22: dom0 still takes its memory back after a VM has ended, but it

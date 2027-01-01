@@ -1,0 +1,138 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: ALSA: virtio: detach the unused buffers before the queues are deleted
+
+When a VM with a virtual sound card suspended, moved to another host or lost
+the card, the driver deleted the card's queues with buffers still in them.
+Those buffers were never unmapped for DMA. Under Xen each one holds a grant:
+a VM lost 2 grant frames at each suspend, and its sound was gone after about
+30 of them. Once the VM's kernel panicked during a suspend.
+
+Stop the device first, take all buffers out, and only then delete the queues.
+This needs the QEMU package of the same round. With an older one, a grant can
+still be in use at that moment, and Linux then stops using the card until the VM
+restarts.
+
+The same order also fixes a crash when the card is removed while it plays: the
+driver cancelled its control messages before the reset, the device still
+answered one, and virtsnd_ctl_notify_cb() completed it a second time.
+
+Ran on Linux 6.18.0: 36 suspends and 40 live moves between emulated hosts, grant
+frames stay at 3. Linux 6.18.71 has parts of it already, this adds the rest. Ran
+on 6.18.71: 12 saves under Xen, grant frames stay at 3 (without this patch 11
+after 4 saves); 10 live moves between emulated hosts; the card removed while playing 5 times under Xen and 149 times
+without, no crash (without this patch 1 crash under Xen, 2 in 88 without).
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/sound/virtio/virtio_card.c
++++ b/sound/virtio/virtio_card.c
+@@ -184,6 +184,48 @@
+ }
+ 
+ /**
++ * virtsnd_stop_vqs() - Stop the device and delete its virtqueues.
++ * @snd: VirtIO sound device.
++ *
++ * The device doesn't return the buffers which it has not used, and there is
++ * one in every entry of the event queue. They have to be detached, because
++ * deleting a virtqueue doesn't unmap them for DMA.
++ *
++ * Context: Any context that permits to sleep.
++ */
++static void virtsnd_stop_vqs(struct virtio_snd *snd)
++{
++	struct virtio_device *vdev = snd->vdev;
++	unsigned int i;
++
++	/* From here on the device doesn't access any buffer. */
++	virtio_reset_device(vdev);
++
++	for (i = 0; i < VIRTIO_SND_VQ_MAX; ++i) {
++		struct virtio_snd_queue *queue = &snd->queues[i];
++
++		if (!queue->vqueue)
++			continue;
++
++		guard(spinlock_irqsave)(&queue->lock);
++		while (virtqueue_detach_unused_buf(queue->vqueue))
++			;
++	}
++
++	for (i = 0; snd->substreams && i < snd->nsubstreams; ++i)
++		virtsnd_pcm_msg_reset(&snd->substreams[i]);
++
++	/*
++	 * This completes and may free the control messages, so it comes after
++	 * the reset, as the device may have answered them until then, and after
++	 * the unmapping.
++	 */
++	virtsnd_ctl_msg_cancel_all(snd);
++
++	vdev->config->del_vqs(vdev);
++}
++
++/**
+  * virtsnd_build_devs() - Read configuration and build ALSA devices.
+  * @snd: VirtIO sound device.
+  *
+@@ -350,13 +392,11 @@
+ 	unsigned int i;
+ 
+ 	virtsnd_disable_event_vq(snd);
+-	virtsnd_ctl_msg_cancel_all(snd);
+ 
+ 	if (snd->card)
+ 		snd_card_free(snd->card);
+ 
+-	virtio_reset_device(vdev);
+-	vdev->config->del_vqs(vdev);
++	virtsnd_stop_vqs(snd);
+ 
+ 	for (i = 0; snd->substreams && i < snd->nsubstreams; ++i) {
+ 		struct virtio_pcm_substream *vss = &snd->substreams[i];
+@@ -382,10 +422,7 @@
+ 	unsigned int i;
+ 
+ 	virtsnd_disable_event_vq(snd);
+-	virtsnd_ctl_msg_cancel_all(snd);
+-
+-	virtio_reset_device(vdev);
+-	vdev->config->del_vqs(vdev);
++	virtsnd_stop_vqs(snd);
+ 
+ 	for (i = 0; i < snd->nsubstreams; ++i)
+ 		cancel_work_sync(&snd->substreams[i].elapsed_period);
+--- a/sound/virtio/virtio_pcm_msg.c
++++ b/sound/virtio/virtio_pcm_msg.c
+@@ -183,13 +183,17 @@
+ }
+ 
+ /**
+- * virtsnd_pcm_msg_reset() - Reset the fill level of all I/O messages.
++ * virtsnd_pcm_msg_reset() - Forget all I/O messages.
+  * @vss: VirtIO PCM substream.
+  *
+  * Messages that were only partially filled by the application when the
+  * substream was stopped are never sent to the device, so their length must be
+  * cleared before the substream is started again.
+  *
++ * Also for a device which has been reset: it won't complete its messages any
++ * more. If they stayed counted as pending, the substream could not be opened
++ * again, as that waits for them.
++ *
+  * Context: Any context. Takes and releases the VirtIO substream spinlock.
+  */
+ void virtsnd_pcm_msg_reset(struct virtio_pcm_substream *vss)
+@@ -198,7 +202,11 @@
+ 
+ 	guard(spinlock_irqsave)(&vss->lock);
+ 	for (i = 0; vss->msgs && i < vss->nmsgs; ++i)
+-		vss->msgs[i]->length = 0;
++		if (vss->msgs[i])
++			vss->msgs[i]->length = 0;
++
++	vss->msg_count = 0;
++	wake_up_all(&vss->msg_empty);
+ }
+ 
+ /**

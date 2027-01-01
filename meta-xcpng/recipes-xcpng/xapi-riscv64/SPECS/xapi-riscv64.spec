@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.59.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.60.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -234,6 +234,8 @@ Patch2042: xapi-riscv-tapback-shutdown.patch
 Patch2043: xapi-riscv-bios-strings-file.patch
 # Not riscv64 only: VM starts and stops got slower with each one.
 Patch2044: xapi-forget-read-events.patch
+# Same slowdown, second part: the messages of the VM
+Patch2045: xapi-message-get-since.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1733,6 +1735,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.60
+- xe: an operation on a VM no longer gets slower with the number of messages
+  the VM has
+
 * Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.59
 - The host's BIOS strings are no longer empty. This needs xen-efi-loader
   1.0.0-10 and xcpng-riscv64-dom0 1.0.0-14

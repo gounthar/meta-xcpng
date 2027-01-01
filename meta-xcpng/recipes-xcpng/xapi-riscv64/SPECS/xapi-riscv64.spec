@@ -103,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.60.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.61.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -236,6 +236,8 @@ Patch2043: xapi-riscv-bios-strings-file.patch
 Patch2044: xapi-forget-read-events.patch
 # Same slowdown, second part: the messages of the VM
 Patch2045: xapi-message-get-since.patch
+# Not riscv64 only: a VM without guest tools reserved more memory with each live migration
+Patch2046: xapi-live-move-memory.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1735,6 +1737,9 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.61
+- Keep the memory reserved for a VM the same over live migrations
+
 * Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.60
 - xe: an operation on a VM no longer gets slower with the number of messages
   the VM has

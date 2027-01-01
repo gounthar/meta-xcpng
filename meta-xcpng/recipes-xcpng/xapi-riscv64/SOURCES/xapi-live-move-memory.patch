@@ -1,0 +1,60 @@
+From 99af7aae3c553675844216aec69579e91eab6c2f Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Fri, 1 Jan 2027 17:26:48 +0100
+Subject: [PATCH] xenopsd: do not let a VM's reservation grow with every live
+ migration
+
+VM.create sets the domain's maximum to the size it was given plus
+compute_overhead. get_state took only xen_max_offset_mib off that
+maximum, and the receiver of a live migration added the overhead
+again. Squeezed lowers the maximum later, but only for a guest that
+announces a balloon driver, which the guest tools do and Linux alone
+does not. So a VM without the tools reserved more memory with every
+move: 5 MiB per move for 256 MiB and one vCPU, measured over 20 moves
+in QEMU with XAPI 26.1.17; more since 26.3, which counts more per vCPU.
+
+Take the same overhead off in get_state. The result never goes below
+the memory the domain has, so a ballooned VM keeps its value.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ ocaml/xenopsd/xc/xenops_server_xen.ml | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/ocaml/xenopsd/xc/xenops_server_xen.ml b/ocaml/xenopsd/xc/xenops_server_xen.ml
+index 1efee0b..fc37f50 100644
+--- a/ocaml/xenopsd/xc/xenops_server_xen.ml
++++ b/ocaml/xenopsd/xc/xenops_server_xen.ml
+@@ -3370,6 +3370,29 @@ module VM = struct
+                 in
+                 Int64.sub raw_bytes overhead_bytes
+               in
++              (* VM.create set the domain's maximum to the size it was given
++                 plus compute_overhead, and squeezed lowers it again only for a
++                 guest with a balloon driver. The receiver of a live migration
++                 adds the overhead to this limit again, so take it off here:
++                 otherwise the VM's reservation grows with every migration. *)
++              let create_overhead_bytes =
++                match vme with
++                | Some {VmExtra.persistent= {VmExtra.ty= Some _; _} as p} ->
++                    let shadow_multiplier =
++                      match vm.Vm.ty with
++                      | Vm.HVM {Vm.shadow_multiplier= sm; _} ->
++                          sm
++                      | _ ->
++                          1.
++                    in
++                    compute_overhead p vm.Vm.vcpu_max vm.Vm.memory_static_max
++                      shadow_multiplier
++                | _ ->
++                    0L
++              in
++              let max_memory_bytes =
++                Int64.sub max_memory_bytes create_overhead_bytes
++              in
+               (* CA-31764: may be larger than static_max if maxmem has been
+                  increased to initial-reservation. *)
+               let result = max memory_actual max_memory_bytes in
+-- 
+2.47.3
+

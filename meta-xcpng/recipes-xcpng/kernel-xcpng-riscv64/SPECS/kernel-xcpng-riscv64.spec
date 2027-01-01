@@ -2,7 +2,8 @@
 # Duc's linux-xen-riscv 6.18-xen-guest-support branch, 048308d86) plus the
 # gounthar/xcpng-riscv64 fixes under review there (PRs #2-#5: gnttab init,
 # unmap_domain_gfn_range, kbdfront in xen_defconfig, upcall ack). The tree
-# is branch dom0/all-fixes-20261007 of gounthar/linux-xen-riscv.
+# is branch dom0/all-fixes-20261007 of gounthar/linux-xen-riscv, its 21 commits
+# moved from Linux 6.18.0 to 6.18.71.
 #
 # kernel-xcpng (4.19, x86) does not apply here, and Kitten's own 6.12
 # kernel has no Xen support at all (no CONFIG_XEN in its config). The
@@ -18,9 +19,9 @@
 # Xen loads this kernel as the dom0 module: install it where the boot
 # setup can find it. No kernel-install and no initramfs. Experimental.
 
-%global rev e42e2d799
-%global krel 0.riscv64.20261011.git%{rev}
-%global pkgrel 22
+%global rev 427dedb58
+%global krel 0.riscv64.20261231.git%{rev}
+%global pkgrel 25
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -37,7 +38,7 @@ k=${i:-$k} \
 if [ -n "$k" ]; then ln -sfn "$k" /boot/vmlinuz-xcpng; else rm -f /boot/vmlinuz-xcpng; fi
 
 Name:    kernel-xcpng-riscv64
-Version: 6.18.0
+Version: 6.18.71
 Release: %{krel}.%{pkgrel}%{?dist}
 Summary: Linux kernel for a Xen dom0 on riscv64 (experimental)
 License: GPL-2.0-only
@@ -80,6 +81,9 @@ Patch16: 0017-xen-gntdev-don-t-write-to-read-only-grants.patch
 Patch17: 0018-riscv-csum-don-t-read-past-the-end-of-the-buffer.patch
 # dom0 gets its memory back when a VM with a screen ends
 Patch18: 0019-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
+# An interrupt that is freed while its move to another CPU is pending stops the
+# kernel. From the linux-riscv list, not merged yet
+Patch19: 0020-irqchip-riscv-imsic-vector-lifetime.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -143,6 +147,7 @@ together, so that a host can go back to the one before.
 %patch -P 16 -p1
 %patch -P 17 -p1
 %patch -P 18 -p1
+%patch -P 19 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -242,6 +247,25 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.25
+- Suspending and resuming a VM is no longer slowed down by the change of
+  release 22: dom0 still takes its memory back after a VM has ended, but it
+  looks at most every two seconds instead of after each small step
+
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.24
+- An interrupt that is freed while it moves to another CPU no longer stops the
+  kernel, on machines with an IMSIC such as the V100 (5 patches by Zhanpeng
+  Zhang from the linux-riscv list, not merged in Linux yet)
+- Lazy preemption instead of full: the pauses stay as short when a big VM is
+  destroyed, and small random writes in dom0 lose a little less speed.
+  preempt=full or preempt=none on the kernel's command line changes it
+- Correction to release 20: a CPU of dom0 that hangs is not only logged.
+  XCP-ng's settings turn that report into a panic, and the host restarts
+
+* Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.23
+- Linux 6.18.71, the current stable release of 6.18. Until now this was 6.18.0
+  without any of the later fixes. Our own commits and patches are the same
+
 * Thu Dec 31 2026 Bruno Verachten <gounthar@gmail.com> - 6.18.0-0.riscv64.20261011.gite42e2d799.22
 - dom0 gets its memory back at once after a VM whose memory it had mapped, for
   example one with a virtual screen, has ended. It took up to an hour before

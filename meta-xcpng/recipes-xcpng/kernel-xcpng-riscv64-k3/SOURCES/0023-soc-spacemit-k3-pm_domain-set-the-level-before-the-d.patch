@@ -1,0 +1,39 @@
+From 8662c6408043867ad654d2484f40359efb3cbf79 Mon Sep 17 00:00:00 2001
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Thu, 31 Dec 2026 14:10:22 +0100
+Subject: [PATCH] soc: spacemit: k3: pm_domain: set the level before the device
+ is listed
+
+spacemit_pd_attach_dev() puts the new entry in the list of the domain
+while its level is still 0. The level gets its default only later, when
+the request is added and calls the notifier. In between, the power_on
+of another device in the same domain can read level 0, take it for a
+device that wants the domain left alone, and return without switching
+the domain on.
+
+Set the default before the entry is in the list.
+
+Found by reading the code, never seen on a board.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+ drivers/soc/spacemit/pm_domain/k3-pm_domain.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/spacemit/pm_domain/k3-pm_domain.c b/drivers/soc/spacemit/pm_domain/k3-pm_domain.c
+index 8120055..207e001 100644
+--- a/drivers/soc/spacemit/pm_domain/k3-pm_domain.c
++++ b/drivers/soc/spacemit/pm_domain/k3-pm_domain.c
+@@ -317,7 +317,8 @@ static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device
+ 
+ 	per_qos->dev = dev;
+ 	INIT_LIST_HEAD(&per_qos->qos_node);
+-	/* before the list: power_on and power_off read it */
++	/* before the list: power_on and power_off read them */
++	per_qos->level = DEV_PM_QOS_DEFAULT;
+ 	per_qos->handle_pm_domain = !of_property_read_bool(dev->of_node,
+ 							   "pwr-domain,pm-runtime,no-sleep");
+ 	scoped_guard(spinlock_irqsave, &spd->qos_lock)
+-- 
+2.47.3
+

@@ -232,6 +232,8 @@ Patch2041: xapi-sparse-dd-empty-disk.patch
 Patch2042: xapi-riscv-tapback-shutdown.patch
 # riscv64: BIOS strings from the tables that the dom0 package saves.
 Patch2043: xapi-riscv-bios-strings-file.patch
+# Not riscv64 only: VM starts and stops got slower with each one.
+Patch2044: xapi-forget-read-events.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -1734,6 +1736,7 @@ Coverage files from unit tests
 * Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.59
 - The host's BIOS strings are no longer empty. This needs xen-efi-loader
   1.0.0-10 and xcpng-riscv64-dom0 1.0.0-14
+- Starting and stopping VMs no longer gets slower with each one
 
 * Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.58
 - Release 55 with the fix of release 57

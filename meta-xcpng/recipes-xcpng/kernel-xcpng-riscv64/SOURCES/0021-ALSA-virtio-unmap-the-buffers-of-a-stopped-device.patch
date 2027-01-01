@@ -1,3 +1,4 @@
+From: Bruno Verachten <gounthar@gmail.com>
 Subject: ALSA: virtio: detach the unused buffers before the queues are deleted
 
 When a VM with a virtual sound card suspended, moved to another host or lost
@@ -7,7 +8,9 @@ a VM lost 2 grant frames at each suspend, and its sound was gone after about
 30 of them. Once the VM's kernel panicked during a suspend.
 
 Stop the device first, take all buffers out, and only then delete the queues.
-The grants are only given back in full with the QEMU package of the same round.
+This needs the QEMU package of the same round. With an older one, a grant can
+still be in use at that moment, and Linux then stops using the card until the VM
+restarts.
 
 The same order also fixes a crash when the card is removed while it plays: the
 driver cancelled its control messages before the reset, the device still
@@ -16,8 +19,10 @@ answered one, and virtsnd_ctl_notify_cb() completed it a second time.
 Ran on Linux 6.18.0: 36 suspends and 40 live moves between emulated hosts, grant
 frames stay at 3. Linux 6.18.71 has parts of it already, this adds the rest. Ran
 on 6.18.71: 12 saves under Xen, grant frames stay at 3 (without this patch 11
-after 4 saves); the card removed while playing 5 times under Xen and 149 times
+after 4 saves); 10 live moves between emulated hosts; the card removed while playing 5 times under Xen and 149 times
 without, no crash (without this patch 1 crash under Xen, 2 in 88 without).
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
 --- a/sound/virtio/virtio_card.c
 +++ b/sound/virtio/virtio_card.c

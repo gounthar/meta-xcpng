@@ -24,7 +24,7 @@ Signed-off-by: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
 Signed-off-by: Zhanpeng Zhang <zhangzhanpeng.jasper@bytedance.com>
 
 [Bruno Verachten: joined the five patches into one, and adapted two hunks to
-Linux 6.18.71: imsic_handle_irq() and irq-riscv-imsic-state.h]
+Linux 6.18: imsic_handle_irq() and irq-riscv-imsic-state.h]
 ---
 diff --git a/drivers/irqchip/irq-riscv-imsic-early.c b/drivers/irqchip/irq-riscv-imsic-early.c
 index 2c4c682..e01100b 100644

@@ -253,7 +253,7 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 * Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.26
 - A VM with a virtual sound card no longer loses grant frames at each suspend
   and live move. Its sound was gone after about 30 of them. This works for VMs
-  that run this kernel, with the QEMU package of the same round
+  that run this kernel, and needs the QEMU package of the same round
 - Removing such a sound card while it plays no longer crashes the VM's kernel
 - The five IMSIC patches of release 24 have their author's sign-offs in the
   source package

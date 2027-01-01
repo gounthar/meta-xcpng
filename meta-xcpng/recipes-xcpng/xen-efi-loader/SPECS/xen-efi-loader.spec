@@ -5,7 +5,7 @@
 %global dtc 1.7.2
 Name:           xen-efi-loader
 Version:        1.0.0
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Start Xen on riscv64 from UEFI firmware
 # libfdt is dual licensed, GPL-2.0-or-later OR BSD-2-Clause
 License:        MIT AND BSD-2-Clause
@@ -63,6 +63,10 @@ done
 %ghost %attr(644,root,root) %{_sharedstatedir}/%{name}/set.sha256
 
 %changelog
+* Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 1.0.0-10
+- Hand the firmware's SMBIOS tables to dom0, in the device tree. For firmware
+  without them, make a small set with the name of the firmware and the board
+
 * Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 1.0.0-9
 - xen-efi-update: a power cut while it makes its NEW directories for the first
   time could leave damage that fsck didn't repair, and no update worked then

@@ -1,0 +1,105 @@
+Subject: forget the events that every client has read
+
+Starting and stopping VMs got slower with the number of VMs started since
+the start of xapi: on a K3, 1228 ms for a start at first, 1645 ms after 160
+more VMs, and xe-toolstack-restart made it fast again.
+
+xe and mpathalert use the old Event.next call. Its events went into a list
+that was only cut at 10 MB, and each later event and each read goes through
+that whole list, with a lock held.
+
+Drop the events that all subscribers have read. To make that safe, a client
+reads its range of events under the same lock that gives it the range.
+Clients of Event.from, such as Xen Orchestra, don't use this list.
+
+--- a/ocaml/xapi/xapi_event.ml
++++ b/ocaml/xapi/xapi_event.ml
+@@ -177,6 +177,17 @@
+           Condition.broadcast c
+         ) else
+           ( (* debug "Dropping event %s" (string_of_event ev) *) ) ;
++        (* Drop the events that every subscriber has read. A new subscriber
++           starts at the present ID, so nobody can ask for them any more. Every
++           call here and every read goes through the whole queue: without this,
++           each operation gets slower until the queue reaches its size limit. *)
++        let oldest_needed =
++          Hashtbl.fold (fun _ s acc -> min s.last_id acc) subscriptions !id
++        in
++        queue :=
++          List.filter
++            (fun (_, ev) -> Int64.of_string ev.id >= oldest_needed)
++            !queue ;
+         (* GC the events in the queue *)
+         let total_size =
+           List.fold_left (fun acc (sz, _) -> acc + sz) 0 !queue
+@@ -300,21 +311,15 @@
+ 
+   (* Return events from the queue between a start and an end ID. Throws
+      	   an API error if some events have been lost, signalling the client to
+-     	   re-register. *)
++     	   re-register. Call it with [m] held. *)
+   let events_read id_start id_end =
+     let check_ev ev =
+       id_start <= Int64.of_string ev.id && Int64.of_string ev.id < id_end
+     in
+-    let some_events_lost = ref false in
+-    let selected_events =
+-      with_lock m (fun () ->
+-          some_events_lost := !highest_forgotten_id >= id_start ;
+-          List.find_all (fun (_, ev) -> check_ev ev) !queue
+-      )
+-    in
++    let selected_events = List.find_all (fun (_, ev) -> check_ev ev) !queue in
+     (* Note we may actually retrieve fewer events than we expect because the
+        		   queue may have been coalesced. *)
+-    if !some_events_lost (* is true *) then events_lost () ;
++    if !highest_forgotten_id >= id_start then events_lost () ;
+     (* NB queue is kept in reverse order *)
+     List.map snd (List.rev selected_events)
+ end
+@@ -497,9 +502,9 @@
+   let open Next in
+   assert_subscribed session ;
+   let subscription = get_subscription session in
+-  (* Return a <from_id, end_id> exclusive range that is guaranteed to be specific to this
+-     	   thread. Concurrent calls will grab wholly disjoint ranges. Note the range might be
+-     	   empty. *)
++  (* Return the events of a <from_id, end_id> exclusive range that is guaranteed to be
++     	   specific to this thread. Concurrent calls will grab wholly disjoint ranges. Note the
++     	   range might be empty. *)
+   let grab_range () =
+     (* Briefly hold both the general and the specific mutex *)
+     with_lock m (fun () ->
+@@ -507,24 +512,26 @@
+             let last_id = subscription.last_id in
+             (* Bump our last_id counter: these events don't have to be looked at again *)
+             subscription.last_id <- !id ;
+-            (last_id, !id)
++            (* Read them before the lock is released: [add] may drop them then *)
++            let events =
++              if last_id = !id then [] else events_read last_id !id
++            in
++            (last_id, !id, events)
+         )
+     )
+   in
+   (* Like grab_range () only guarantees to return a non-empty range by blocking if necessary *)
+   let grab_nonempty_range =
+     Throttle.Batching.with_recursive_loop batching @@ fun self arg ->
+-    let last_id, end_id = grab_range () in
++    let last_id, end_id, events = grab_range () in
+     if last_id = end_id then
+       let (_ : int64) = wait subscription end_id in
+       (self [@tailcall]) arg
+     else
+-      (last_id, end_id)
++      events
+   in
+-  let last_id, end_id = grab_nonempty_range () in
+-  (* debug "next examining events in range %Ld <= x < %Ld" last_id end_id; *)
++  let events = grab_nonempty_range () in
+   (* Are any of the new events interesting? *)
+-  let events = events_read last_id end_id in
+   let subs = with_lock subscription.m (fun () -> subscription.subs) in
+   let relevant =
+     List.filter (fun ev -> Subscription.event_matches subs ev) events

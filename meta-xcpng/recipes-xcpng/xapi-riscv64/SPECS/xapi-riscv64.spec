@@ -60,6 +60,7 @@
 # bridges are made with ip) and dhcp-client (see its package).
 # Round 4: busybox.conf really shipped (it sat in a non-XCP-ng branch);
 # xen-backend.rules emptied (it undid xenopsd's own vif hotplug).
+# Release 59: dmidecode is back, for the BIOS strings (xapi-core).
 # Round 3: forkexecd without dmidecode and kpatch (x86); xapi-core requires
 # openssh-server (xapi crash-looped without it) and dracut (an essential
 # executable it checks), and ships busybox=/usr/sbin/busybox in xapi.conf.d.
@@ -102,7 +103,7 @@
 Summary: xapi - xen toolstack for XCP
 Name:    xapi
 Version: 26.4.0
-Release: 0.riscv64.20261006.58.git%{rev}%{?dist}
+Release: 0.riscv64.20261006.59.git%{rev}%{?dist}
 Group:   System/Hypervisor
 License: LGPL-2.1-or-later WITH OCaml-LGPL-linking-exception
 URL:  http://www.xen.org
@@ -229,6 +230,8 @@ Patch2040: xapi-halted-vm-copy.patch
 Patch2041: xapi-sparse-dd-empty-disk.patch
 # Suspend and move a VM whose disk tapdisk serves.
 Patch2042: xapi-riscv-tapback-shutdown.patch
+# riscv64: BIOS strings from the tables that the dom0 package saves.
+Patch2043: xapi-riscv-bios-strings-file.patch
 
 %{?_cov_buildrequires}
 BuildRequires: ocaml-ocamldoc
@@ -285,6 +288,7 @@ Requires: qcow-stream-tool
 Requires: libffi
 Requires: busybox
 Requires: openssh-server
+Requires: dmidecode
 Requires: dracut
 Requires: iproute
 Requires: vmss
@@ -1727,6 +1731,10 @@ Coverage files from unit tests
 %{?_cov_results_package}
 
 %changelog
+* Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.59
+- The host's BIOS strings are no longer empty. This needs xen-efi-loader
+  1.0.0-10 and xcpng-riscv64-dom0 1.0.0-14
+
 * Wed Dec 30 2026 Bruno Verachten <gounthar@gmail.com> - 26.4.0-0.riscv64.20261006.58
 - Release 55 with the fix of release 57
 

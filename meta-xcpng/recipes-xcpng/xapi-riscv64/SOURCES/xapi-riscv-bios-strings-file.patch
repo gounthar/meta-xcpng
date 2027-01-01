@@ -1,0 +1,36 @@
+Subject: read the BIOS strings from a file that a service saved
+
+On riscv64, Xen starts dom0 without the firmware's SMBIOS tables. The boot
+loader and a service of the dom0 package leave them in /run/smbios.bin, in
+the format of "dmidecode --dump-bin". Use that file when it is there. Without
+it, nothing changes.
+
+diff --git a/ocaml/xapi/bios_strings.ml b/ocaml/xapi/bios_strings.ml
+index d0a666e..75114c6 100644
+--- a/ocaml/xapi/bios_strings.ml
++++ b/ocaml/xapi/bios_strings.ml
+@@ -17,6 +17,10 @@ open D
+ 
+ let dmidecode_prog = "/usr/sbin/dmidecode"
+ 
++(* On riscv64, dom0 has no access to the firmware's tables. A service saves
++   them here before xapi starts, in the format of dmidecode --dump-bin. *)
++let dmi_file = "/run/smbios.bin"
++
+ let remove_invisible str =
+   Astring.String.filter (fun c -> c >= ' ' && c <= '~') str
+ 
+@@ -96,9 +100,12 @@ end
+ 
+ let get_output_of_type e_type =
+   try
++    let source =
++      if Sys.file_exists dmi_file then ["--from-dump"; dmi_file] else []
++    in
+     let output, _ =
+       Forkhelpers.execute_command_get_output dmidecode_prog
+-        [dmidecode_prog; "-qt"; e_type]
++        ((dmidecode_prog :: source) @ ["-qt"; e_type])
+     in
+     output
+   with _ -> ""

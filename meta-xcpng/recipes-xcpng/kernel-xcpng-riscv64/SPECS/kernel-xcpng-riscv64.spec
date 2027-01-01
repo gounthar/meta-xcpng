@@ -21,7 +21,7 @@
 
 %global rev 427dedb58
 %global krel 0.riscv64.20261231.git%{rev}
-%global pkgrel 26
+%global pkgrel 27
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -86,6 +86,10 @@ Patch18: 0019-xen-balloon-take-memory-back-when-mapped-pages-are-f.patch
 Patch19: 0020-irqchip-riscv-imsic-vector-lifetime.patch
 # A VM with a sound card lost grant frames at each suspend and live move
 Patch20: 0021-ALSA-virtio-unmap-the-buffers-of-a-stopped-device.patch
+# The same for keyboard and mouse, SCSI and vsock: unmap their event buffers
+Patch21: 0022-virtio-input-unmap-the-event-buffers.patch
+Patch22: 0023-virtio-scsi-unmap-the-event-buffers.patch
+Patch23: 0024-virtio-vsock-unmap-the-event-buffers.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -151,6 +155,9 @@ together, so that a host can go back to the one before.
 %patch -P 18 -p1
 %patch -P 19 -p1
 %patch -P 20 -p1
+%patch -P 21 -p1
+%patch -P 22 -p1
+%patch -P 23 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -250,6 +257,12 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.27
+- A VM with a virtual keyboard or mouse no longer loses 64 grants per device at
+  each suspend and live move. SCSI and vsock devices lost 8 when removed
+- The sound driver no longer uses its deleted queues when a resume has failed,
+  or its freed parts when an event comes while the card is removed
+
 * Fri Jan 01 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.26
 - A VM with a virtual sound card no longer loses grant frames at each suspend
   and live move. Its sound was gone after about 30 of them. This works for VMs

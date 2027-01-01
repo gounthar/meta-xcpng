@@ -1,0 +1,40 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] virtio-input: unmap the event buffers of a stopped device
+
+virtinput_remove() and virtinput_freeze() take the unused status
+buffers back from the device, but not the event buffers, and these are
+always posted. So their DMA mappings stay for good: 64 per device every
+time the driver is removed or the system is suspended. With Xen grants
+each mapping is a grant, and the grants of a VM are limited.
+
+Detach them too. They are part of struct virtio_input, so there is
+nothing to free.
+
+Tested in QEMU with swiotlb=force, driver unbound and bound 10 times:
+640 bounce slots stayed in use before, none after. The suspend path has
+the same code and was not run.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/drivers/virtio/virtio_input.c
++++ b/drivers/virtio/virtio_input.c
+@@ -356,6 +356,9 @@
+ 	input_unregister_device(vi->idev);
+ 	while ((buf = virtqueue_detach_unused_buf(vi->sts)) != NULL)
+ 		kfree(buf);
++	/* Part of vi, nothing to free: this unmaps them. */
++	while (virtqueue_detach_unused_buf(vi->evt))
++		;
+ 	vdev->config->del_vqs(vdev);
+ 	kfree(vi);
+ }
+@@ -374,6 +377,9 @@
+ 	virtio_reset_device(vdev);
+ 	while ((buf = virtqueue_detach_unused_buf(vi->sts)) != NULL)
+ 		kfree(buf);
++	/* Part of vi, nothing to free: this unmaps them. */
++	while (virtqueue_detach_unused_buf(vi->evt))
++		;
+ 	vdev->config->del_vqs(vdev);
+ 	return 0;
+ }

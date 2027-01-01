@@ -16,17 +16,61 @@ The same order also fixes a crash when the card is removed while it plays: the
 driver cancelled its control messages before the reset, the device still
 answered one, and virtsnd_ctl_notify_cb() completed it a second time.
 
-Ran on Linux 6.18.0: 36 suspends and 40 live moves between emulated hosts, grant
-frames stay at 3. Linux 6.18.71 has parts of it already, this adds the rest. Ran
-on 6.18.71: 12 saves under Xen, grant frames stay at 3 (without this patch 11
-after 4 saves); 10 live moves between emulated hosts; the card removed while playing 5 times under Xen and 149 times
-without, no crash (without this patch 1 crash under Xen, 2 in 88 without).
+Three more gaps, found by reading and not seen in a test:
+- the driver kept its pointers to the deleted queues, and used them if the card
+  was removed after a resume that had failed;
+- the work of an elapsed period could send a message while the queues were
+  deleted, so wait for it before;
+- an event could arrive between the freeing of the card and the reset, and was
+  given to a freed jack or control element.
+
+Linux 6.18.71 has parts of the first fix already, this adds the rest. Ran on
+6.18.71 without Xen: the card removed while it plays 171 times, no fault
+(without this patch 2 crashes in 88), and no mapping is left behind.
+The version without the last three points ran 12 saves under Xen (grant frames
+stay at 3, without it 11 after 4 saves) and 10 live moves between emulated hosts.
 
 Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 ---
 --- a/sound/virtio/virtio_card.c
 +++ b/sound/virtio/virtio_card.c
-@@ -184,6 +184,48 @@
+@@ -87,6 +87,10 @@
+ 	u32 length;
+ 
+ 	guard(spinlock_irqsave)(&queue->lock);
++	/* virtqueue_disable_cb() is only a hint: the interrupt may come anyway. */
++	if (!snd->events_enabled)
++		return;
++
+ 	do {
+ 		virtqueue_disable_cb(vqueue);
+ 		while ((event = virtqueue_get_buf(vqueue, &length))) {
+@@ -159,6 +163,9 @@
+ {
+ 	struct virtio_snd_queue *queue = virtsnd_event_queue(snd);
+ 
++	scoped_guard(spinlock_irqsave, &queue->lock)
++		snd->events_enabled = true;
++
+ 	if (!virtqueue_enable_cb(queue->vqueue))
+ 		virtsnd_event_notify_cb(queue->vqueue);
+ }
+@@ -167,6 +174,9 @@
+  * virtsnd_disable_event_vq() - Disable the event virtqueue.
+  * @snd: VirtIO sound device.
+  *
++ * After this, no event is dispatched any more, so that the ALSA devices which
++ * they are for can be freed.
++ *
+  * Context: Any context.
+  */
+ static void virtsnd_disable_event_vq(struct virtio_snd *snd)
+@@ -180,10 +190,66 @@
+ 		virtqueue_disable_cb(queue->vqueue);
+ 		while ((event = virtqueue_get_buf(queue->vqueue, &length)))
+ 			virtsnd_event_dispatch(snd, event);
++		snd->events_enabled = false;
+ 	}
  }
  
  /**
@@ -36,6 +80,8 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 + * The device doesn't return the buffers which it has not used, and there is
 + * one in every entry of the event queue. They have to be detached, because
 + * deleting a virtqueue doesn't unmap them for DMA.
++ *
++ * From then on, nothing can be sent until virtsnd_find_vqs() has succeeded.
 + *
 + * Context: Any context that permits to sleep.
 + */
@@ -56,6 +102,7 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 +		guard(spinlock_irqsave)(&queue->lock);
 +		while (virtqueue_detach_unused_buf(queue->vqueue))
 +			;
++		queue->vqueue = NULL;
 +	}
 +
 +	for (i = 0; snd->substreams && i < snd->nsubstreams; ++i)
@@ -68,14 +115,24 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 +	 */
 +	virtsnd_ctl_msg_cancel_all(snd);
 +
-+	vdev->config->del_vqs(vdev);
++	/*
++	 * This work can send messages, so wait for it while the virtqueues still
++	 * exist. It doesn't wait for the device: what it has sent was canceled
++	 * above, and it can't send anything new.
++	 */
++	for (i = 0; snd->substreams && i < snd->nsubstreams; ++i)
++		cancel_work_sync(&snd->substreams[i].elapsed_period);
++
++	/* Empty if virtsnd_find_vqs() has failed, as it cleans up itself. */
++	if (!list_empty(&vdev->vqs))
++		vdev->config->del_vqs(vdev);
 +}
 +
 +/**
   * virtsnd_build_devs() - Read configuration and build ALSA devices.
   * @snd: VirtIO sound device.
   *
-@@ -350,13 +392,11 @@
+@@ -350,20 +416,14 @@
  	unsigned int i;
  
  	virtsnd_disable_event_vq(snd);
@@ -86,22 +143,113 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
  
 -	virtio_reset_device(vdev);
 -	vdev->config->del_vqs(vdev);
+-
+-	for (i = 0; snd->substreams && i < snd->nsubstreams; ++i) {
+-		struct virtio_pcm_substream *vss = &snd->substreams[i];
 +	virtsnd_stop_vqs(snd);
  
- 	for (i = 0; snd->substreams && i < snd->nsubstreams; ++i) {
- 		struct virtio_pcm_substream *vss = &snd->substreams[i];
-@@ -382,10 +422,7 @@
- 	unsigned int i;
+-		cancel_work_sync(&vss->elapsed_period);
+-		virtsnd_pcm_msg_free(vss);
+-	}
++	for (i = 0; snd->substreams && i < snd->nsubstreams; ++i)
++		virtsnd_pcm_msg_free(&snd->substreams[i]);
+ 
+ 	kfree(snd->event_msgs);
+ }
+@@ -379,16 +439,9 @@
+ static int virtsnd_freeze(struct virtio_device *vdev)
+ {
+ 	struct virtio_snd *snd = vdev->priv;
+-	unsigned int i;
  
  	virtsnd_disable_event_vq(snd);
 -	virtsnd_ctl_msg_cancel_all(snd);
 -
 -	virtio_reset_device(vdev);
 -	vdev->config->del_vqs(vdev);
+-
+-	for (i = 0; i < snd->nsubstreams; ++i)
+-		cancel_work_sync(&snd->substreams[i].elapsed_period);
 +	virtsnd_stop_vqs(snd);
  
- 	for (i = 0; i < snd->nsubstreams; ++i)
- 		cancel_work_sync(&snd->substreams[i].elapsed_period);
+ 	kfree(snd->event_msgs);
+ 	snd->event_msgs = NULL;
+--- a/sound/virtio/virtio_card.h
++++ b/sound/virtio/virtio_card.h
+@@ -24,7 +24,7 @@
+ /**
+  * struct virtio_snd_queue - Virtqueue wrapper structure.
+  * @lock: Used to synchronize access to a virtqueue.
+- * @vqueue: Underlying virtqueue.
++ * @vqueue: Underlying virtqueue, or NULL while the device is stopped.
+  */
+ struct virtio_snd_queue {
+ 	spinlock_t lock;
+@@ -48,6 +48,8 @@
+  * @card: ALSA sound card.
+  * @ctl_msgs: Pending control request list.
+  * @event_msgs: Device events.
++ * @events_enabled: Device events are dispatched. Protected by the lock of the
++ *                  event queue.
+  * @pcm_list: VirtIO PCM device list.
+  * @jacks: VirtIO jacks.
+  * @njacks: Number of jacks.
+@@ -65,6 +67,7 @@
+ 	struct snd_card *card;
+ 	struct list_head ctl_msgs;
+ 	struct virtio_snd_event *event_msgs;
++	bool events_enabled;
+ 	struct list_head pcm_list;
+ 	struct virtio_jack *jacks;
+ 	u32 njacks;
+--- a/sound/virtio/virtio_ctl_msg.c
++++ b/sound/virtio/virtio_ctl_msg.c
+@@ -130,6 +130,7 @@
+ 	unsigned int nouts = 0;
+ 	unsigned int nins = 0;
+ 	struct scatterlist *psgs[4];
++	struct virtqueue *vqueue;
+ 	bool notify = false;
+ 	int rc;
+ 
+@@ -147,10 +148,14 @@
+ 		psgs[nouts + nins++] = in_sgs;
+ 
+ 	scoped_guard(spinlock_irqsave, &queue->lock) {
+-		rc = virtqueue_add_sgs(queue->vqueue, psgs, nouts, nins, msg,
+-				       GFP_ATOMIC);
++		vqueue = queue->vqueue;
++		if (vqueue)
++			rc = virtqueue_add_sgs(vqueue, psgs, nouts, nins, msg,
++					       GFP_ATOMIC);
++		else
++			rc = -EIO;
+ 		if (!rc) {
+-			notify = virtqueue_kick_prepare(queue->vqueue);
++			notify = virtqueue_kick_prepare(vqueue);
+ 
+ 			list_add_tail(&msg->list, &snd->ctl_msgs);
+ 		}
+@@ -170,7 +175,7 @@
+ 	}
+ 
+ 	if (notify)
+-		virtqueue_notify(queue->vqueue);
++		virtqueue_notify(vqueue);
+ 
+ 	if (nowait)
+ 		goto on_exit;
+@@ -295,6 +300,10 @@
+ 	u32 length;
+ 
+ 	guard(spinlock_irqsave)(&queue->lock);
++	/* A late interrupt, after virtsnd_stop_vqs() has emptied the queue. */
++	if (!queue->vqueue)
++		return;
++
+ 	do {
+ 		virtqueue_disable_cb(vqueue);
+ 		while ((msg = virtqueue_get_buf(vqueue, &length)))
 --- a/sound/virtio/virtio_pcm_msg.c
 +++ b/sound/virtio/virtio_pcm_msg.c
 @@ -183,13 +183,17 @@
@@ -136,3 +284,25 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
  }
  
  /**
+@@ -228,6 +236,10 @@
+ 	bool notify = false;
+ 	int rc;
+ 
++	/* The device is stopped. */
++	if (!vqueue)
++		return -EIO;
++
+ 	start = offset / period_bytes;
+ 	end = (offset + bytes - 1) / period_bytes;
+ 
+@@ -368,6 +380,10 @@
+ 	u32 written_bytes;
+ 
+ 	guard(spinlock_irqsave)(&queue->lock);
++	/* A late interrupt, after virtsnd_stop_vqs() has emptied the queue. */
++	if (!queue->vqueue)
++		return;
++
+ 	do {
+ 		virtqueue_disable_cb(queue->vqueue);
+ 		while ((msg = virtqueue_get_buf(queue->vqueue, &written_bytes)))

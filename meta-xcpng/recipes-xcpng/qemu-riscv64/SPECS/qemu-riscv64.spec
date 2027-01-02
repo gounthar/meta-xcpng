@@ -27,7 +27,7 @@ Version: 10.1.0
 # riscv64: the date orders rebuilds; 20261130 = rebuilt against Xen 4.23
 # (xen-riscv64 83bc08b23d, libxenctrl.so.4.23). The +bN suffix alone is not
 # enough: it counts per build tree and restarted at +b0 on a new host.
-Release: %{?xsrel}.19.riscv64.20261207%{?dist}
+Release: %{?xsrel}.26.riscv64.20261207%{?dist}
 ExclusiveArch: riscv64
 License: GPL
 # Requires: xcp-clipboardd (not built for riscv64; only HVM VNC uses it)
@@ -125,6 +125,10 @@ Patch1013: audio-wav-never-wait-for-a-fifo.patch
 # an error instead of a VM which stops at once
 Patch1014: xen-say-when-grants-cannot-be-limited.patch
 Patch1012: virtio-snd-answer-short-requests.patch
+# suspend, restore and live moves of a VM with a sound card
+Patch1015: virtio-mmio-unmap-rings-of-a-disabled-queue.patch
+Patch1016: virtio-mmio-unmap-rings-at-reset.patch
+Patch1017: xen-report-writes-to-guest-ram.patch
 
 BuildRequires: python3-devel
 BuildRequires: libaio-devel
@@ -271,6 +275,16 @@ cp -r scripts/qmp %{buildroot}%{_datarootdir}/qemu
 %{?_cov_results_package}
 
 %changelog
+* Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.26
+- Let go of the memory of a sound card's queues when the VM switches them off
+  or resets the card. Suspend and resume of such a VM need this, a newer kernel
+  in the VM and a newer Xen: up to release 29, Xen refuses to restore it. Until
+  then, don't suspend it
+- Tell Xen which pages of the VM QEMU writes to, for live moves of a VM with a
+  sound card. Xen up to release 29 doesn't take these reports: QEMU then logs
+  one line
+- Releases 1.20 to 1.25 were test builds and never published
+
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.19
 - Answer control requests to a sound card that are too short
 

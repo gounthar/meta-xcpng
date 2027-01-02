@@ -1,0 +1,35 @@
+virtio-mmio: unmap the rings when the guest resets the device
+
+A guest that resets the device may free the rings of all queues as soon as
+the reset is done. It then has the same problem as with a queue that it
+switches off: QEMU still has the granted pages mapped. Newer Linux resets a
+sound card before it deletes the queues when the VM is suspended, and the card
+then doesn't work after the resume.
+
+Needs virtio-mmio-unmap-rings-of-a-disabled-queue.patch. Only right while no
+virtio-mmio device uses an IOThread.
+
+Whether upstream QEMU has a fix was not checked.
+
+--- a/hw/virtio/virtio-mmio.c
++++ b/hw/virtio/virtio-mmio.c
+@@ -70,8 +70,19 @@
+ 
+ static void virtio_mmio_soft_reset(VirtIOMMIOProxy *proxy)
+ {
++    VirtIODevice *vdev = virtio_bus_get_device(&proxy->bus);
+     int i;
+ 
++    /*
++     * As when the guest switches off a queue: it may free the rings as soon
++     * as the reset is done, so they can't stay mapped until later.
++     */
++    for (i = 0; vdev && !proxy->legacy && i < VIRTIO_QUEUE_MAX; i++) {
++        if (proxy->vqs[i].enabled) {
++            virtio_queue_unmap_rings(vdev, i);
++        }
++    }
++
+     virtio_bus_reset(&proxy->bus);
+ 
+     if (!proxy->legacy) {

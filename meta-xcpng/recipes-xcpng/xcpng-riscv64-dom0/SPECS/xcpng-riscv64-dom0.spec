@@ -4,7 +4,7 @@
 %global debug_package %{nil}
 Name:           xcpng-riscv64-dom0
 Version:        1.0.0
-Release:        16%{?dist}
+Release:        17%{?dist}
 Summary:        RISC-V helpers and settings for an XCP-ng dom0
 License:        GPL-2.0-only
 ExclusiveArch:  riscv64
@@ -26,6 +26,8 @@ Requires:       python3
 Requires:       rsyslog
 # xe-backup-metadata: old backups of the pool's database
 Requires:       logrotate
+# sm starts iscsid and logs in with iscsiadm, but doesn't require them
+Requires:       iscsi-initiator-utils
 # %%post runs ntp-defaults: it edits chrony's file, with the servers that
 # xapi-core names
 Requires(post): chrony xapi-core sed grep
@@ -173,6 +175,9 @@ if [ $1 -eq 0 ]; then systemctl unmask chrony-wait.service >/dev/null 2>&1 || :;
 /etc/systemd/network/10-xcpng-v100-eth1.link
 
 %changelog
+* Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 1.0.0-17
+- Allow iSCSI storage (LVM over iSCSI)
+
 * Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 1.0.0-16
 - Don't let other services wait for rsyslog, which waits for the network: with
   package 15, systemd could leave out xcp-networkd, and a new host then had no

@@ -126,9 +126,9 @@ Patch1013: audio-wav-never-wait-for-a-fifo.patch
 Patch1014: xen-say-when-grants-cannot-be-limited.patch
 Patch1012: virtio-snd-answer-short-requests.patch
 # suspend, restore and live moves of a VM with a sound card
-Patch1017: virtio-mmio-unmap-rings-of-a-disabled-queue.patch
-Patch1018: virtio-mmio-unmap-rings-at-reset.patch
-Patch1019: xen-report-writes-to-guest-ram.patch
+Patch1015: virtio-mmio-unmap-rings-of-a-disabled-queue.patch
+Patch1016: virtio-mmio-unmap-rings-at-reset.patch
+Patch1017: xen-report-writes-to-guest-ram.patch
 
 BuildRequires: python3-devel
 BuildRequires: libaio-devel
@@ -277,10 +277,10 @@ cp -r scripts/qmp %{buildroot}%{_datarootdir}/qemu
 %changelog
 * Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.26
 - Let go of the memory of a sound card's queues when the VM switches them off
-  or resets the card. A VM with a sound card can then be suspended, and its
-  sound still works after the resume. The VM's kernel needs its half of the fix
-- Tell Xen which pages of the VM QEMU writes to, so that a VM with a sound card
-  can move live once Xen supports it
+  or resets the card. Suspend and resume of such a VM need this, a newer kernel
+  in the VM and a Xen later than release 28. Until then, don't suspend it
+- Tell Xen which pages of the VM QEMU writes to, for live moves of a VM with a
+  sound card. Xen release 28 doesn't take these reports: QEMU then logs one line
 - Releases 1.20 to 1.25 were test builds and never published
 
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.19

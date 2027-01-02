@@ -26,7 +26,7 @@ Whether upstream QEMU has a fix was not checked.
      case VIRTIO_MMIO_QUEUE_NOTIFY:
 --- a/hw/virtio/virtio.c
 +++ b/hw/virtio/virtio.c
-@@ -2367,6 +2367,28 @@
+@@ -2367,6 +2367,36 @@
      virtio_init_region_cache(vdev, n);
  }
  
@@ -35,6 +35,9 @@ Whether upstream QEMU has a fix was not checked.
 + * ways to drop them leave the unmapping to an RCU callback, and a write to a
 + * register can't wait for that, because it is an RCU reader itself. So this
 + * is only for devices whose queues are used under the BQL, not by an IOThread.
++ *
++ * A ring that isn't in RAM still waits for RCU: the write to the register may
++ * then come from a write to that ring, which goes on with the caches after it.
 + */
 +void virtio_queue_unmap_rings(VirtIODevice *vdev, int n)
 +{
@@ -47,8 +50,13 @@ Whether upstream QEMU has a fix was not checked.
 +    vring->avail = 0;
 +    vring->used = 0;
 +    qatomic_rcu_set(&vring->caches, NULL);
-+    if (caches) {
++    if (!caches) {
++        return;
++    }
++    if (caches->desc.ptr && caches->avail.ptr && caches->used.ptr) {
 +        virtio_free_region_cache(caches);
++    } else {
++        call_rcu(caches, virtio_free_region_cache, rcu);
 +    }
 +}
 +

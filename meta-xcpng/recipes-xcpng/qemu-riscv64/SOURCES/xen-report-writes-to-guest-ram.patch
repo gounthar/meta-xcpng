@@ -114,7 +114,7 @@ Signed-off-by: Bruno Verachten <gounthar@gmail.com>
 +void xen_riscv_promise_reports(ioservid_t id)
 +{
 +    if (xen_modified_memory(xen_domid, id, 0)) {
-+        info_report("xen: no live migration with these devices: %s",
++        info_report("xen: this Xen takes no reports of written pages: %s",
 +                    strerror(errno));
 +        return;
 +    }

@@ -1,0 +1,170 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Date: Fri, 1 Jan 2027 19:00:00 +0100
+Subject: [PATCH] hw/riscv/xen: report the writes to the guest's RAM to Xen
+
+Xen tracks the pages which a guest changes, so that the guest keeps running
+while it is migrated. It can't see what QEMU writes through its own mapping of
+the guest's RAM, so it refuses to track a guest with an IOREQ server whose
+device model has not promised to report these writes.
+
+Promise it for the IOREQ server once the machine is complete, and report the
+writes in xen_hvm_modified_memory(), which was an empty stub on RISC-V. Writes
+through grants are left out: Xen marks these pages itself. If a report fails,
+promise again: Xen then lets a running migration fail, instead of moving the
+guest without that page.
+
+Needs the Xen commit "xen/riscv: let a device model report the pages it writes
+to". With an older Xen the promise fails, which is logged once, and QEMU reports
+nothing.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/hw/riscv/xen-pvh.c
++++ b/hw/riscv/xen-pvh.c
+@@ -16,6 +16,7 @@
+ #include "hw/boards.h"
+ #include "system/system.h"
+ #include "hw/xen/xen-pvh-common.h"
++#include "xen-riscv.h"
+ 
+ #define TYPE_XEN_RISCV  MACHINE_TYPE_NAME("xenpvh")
+ 
+@@ -47,6 +48,21 @@
+                                          VIRTIO_MMIO_DEV_SIZE };
+ }
+ 
++/* After the IOREQ server was created, and before the guest runs. */
++static void xen_riscv_machine_done(Notifier *notifier, void *data)
++{
++    XenPVHMachineState *s = XEN_PVH_MACHINE(qdev_get_machine());
++
++    /* QEMU goes on without an IOREQ server if Xen doesn't give it one. */
++    if (s->ioreq.shared_page) {
++        xen_riscv_promise_reports(s->ioreq.ioservid);
++    }
++}
++
++static Notifier xen_riscv_machine_done_notifier = {
++    .notify = xen_riscv_machine_done,
++};
++
+ /* Xen opens an IOREQ port for every vCPU the domain can have, online or not. */
+ static unsigned int xen_riscv_get_max_vcpus(MachineState *ms)
+ {
+@@ -63,6 +79,9 @@
+         exit(EXIT_FAILURE);
+     }
+ 
++    /* Called once, and only if there will be an IOREQ server. */
++    qemu_add_machine_init_done_notifier(&xen_riscv_machine_done_notifier);
++
+     return vcpus;
+ }
+ 
+--- /dev/null
++++ b/hw/riscv/xen-riscv.h
+@@ -0,0 +1,14 @@
++/*
++ * Shared by the files of the Xen PVH machine for RISC-V.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#ifndef HW_RISCV_XEN_RISCV_H
++#define HW_RISCV_XEN_RISCV_H
++
++#include "hw/xen/xen_native.h"
++
++void xen_riscv_promise_reports(ioservid_t id);
++
++#endif
+--- a/hw/riscv/xen-stubs.c
++++ b/hw/riscv/xen-stubs.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "qemu/error-report.h"
+ #include "qapi/error.h"
+ #include "qapi/qapi-commands-migration.h"
+ #include "qapi/qapi-commands-misc.h"
+@@ -12,6 +13,7 @@
+ #include "hw/hw.h"
+ #include "hw/xen/xen-hvm-common.h"
+ #include "hw/xen/arch_hvm.h"
++#include "xen-riscv.h"
+ 
+ void arch_handle_ioreq(XenIOState *state, ioreq_t *req)
+ {
+@@ -23,8 +25,69 @@
+ {
+ }
+ 
++static bool reports_promised;
++static ioservid_t promised_for;
++
++/*
++ * Promise Xen to report each write to the guest's RAM: without it, Xen refuses
++ * to track the dirty pages of a guest with an IOREQ server, and the guest stops
++ * for the whole copy of a migration. The promise is a report of no pages, with
++ * the ID of the server instead of a page.
++ *
++ * An older Xen refuses it. That is no error: it needs no reports either.
++ */
++void xen_riscv_promise_reports(ioservid_t id)
++{
++    if (xen_modified_memory(xen_domid, id, 0)) {
++        info_report("xen: no live migration with these devices: %s",
++                    strerror(errno));
++        return;
++    }
++
++    promised_for = id;
++    reports_promised = true;
++}
++
++/*
++ * Tell Xen about a write to the guest's RAM: during a live migration it has to
++ * copy these pages again, and it can't see writes through QEMU's mapping. Xen
++ * does nothing when no migration runs.
++ *
++ * Writes through grants are left out: Xen notes them when the grant is unmapped.
++ */
+ void xen_hvm_modified_memory(ram_addr_t start, ram_addr_t length)
+ {
++    ram_addr_t base = memory_region_get_ram_addr(&xen_memory);
++    uint64_t first, last;
++    int err;
++
++    if (!reports_promised || !length || start < base ||
++        start - base >= memory_region_size(&xen_memory)) {
++        return;
++    }
++
++    /* The offset in this region is the guest physical address. */
++    first = (start - base) >> XC_PAGE_SHIFT;
++    last = (start - base + length - 1) >> XC_PAGE_SHIFT;
++
++    if (!xen_modified_memory(xen_domid, first, last - first + 1)) {
++        return;
++    }
++
++    /*
++     * The page would be missing after a migration. A promise during a migration
++     * makes Xen stop it, so the guest stays here with its memory intact.
++     */
++    err = errno;
++    if (xen_modified_memory(xen_domid, promised_for, 0)) {
++        error_report_once("xen: can't report a write to page 0x%" PRIx64
++                          ": %s. Don't migrate this guest", first,
++                          strerror(err));
++    } else {
++        warn_report_once("xen: can't report a write to page 0x%" PRIx64
++                         ": %s. A running migration fails", first,
++                         strerror(err));
++    }
+ }
+ 
+ void qmp_xen_set_global_dirty_log(bool enable, Error **errp)
+-- 
+2.47.3

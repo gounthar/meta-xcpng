@@ -1,0 +1,67 @@
+virtio-mmio: unmap the rings of a queue that the guest switches off
+
+A guest may free the rings of a queue as soon as it has switched the queue
+off. With grants it can't: QEMU still has the pages mapped, and Linux waits
+for them. A VM with a sound card can't be suspended because of this.
+
+Unmap the rings before the write to the register returns. Only right while no
+virtio-mmio device uses an IOThread.
+
+Whether upstream QEMU has a fix was not checked.
+
+--- a/hw/virtio/virtio-mmio.c
++++ b/hw/virtio/virtio-mmio.c
+@@ -405,6 +405,12 @@
+             proxy->vqs[vdev->queue_sel].enabled = 1;
+         } else {
+             proxy->vqs[vdev->queue_sel].enabled = 0;
++            /*
++             * The guest may free the rings as soon as this write is done. If
++             * it shares them through Xen grants, it can't take a page back
++             * which is still mapped here.
++             */
++            virtio_queue_unmap_rings(vdev, vdev->queue_sel);
+         }
+         break;
+     case VIRTIO_MMIO_QUEUE_NOTIFY:
+--- a/hw/virtio/virtio.c
++++ b/hw/virtio/virtio.c
+@@ -2367,6 +2367,28 @@
+     virtio_init_region_cache(vdev, n);
+ }
+ 
++/*
++ * Forget the rings of queue @n and unmap them before returning. The other
++ * ways to drop them leave the unmapping to an RCU callback, and a write to a
++ * register can't wait for that, because it is an RCU reader itself. So this
++ * is only for devices whose queues are used under the BQL, not by an IOThread.
++ */
++void virtio_queue_unmap_rings(VirtIODevice *vdev, int n)
++{
++    VRing *vring = &vdev->vq[n].vring;
++    VRingMemoryRegionCaches *caches = qatomic_read(&vring->caches);
++
++    assert(bql_locked());
++
++    vring->desc = 0;
++    vring->avail = 0;
++    vring->used = 0;
++    qatomic_rcu_set(&vring->caches, NULL);
++    if (caches) {
++        virtio_free_region_cache(caches);
++    }
++}
++
+ void virtio_queue_set_num(VirtIODevice *vdev, int n, int num)
+ {
+     /* Don't allow guest to flip queue between existent and
+--- a/include/hw/virtio/virtio.h
++++ b/include/hw/virtio/virtio.h
+@@ -358,6 +358,7 @@
+ int virtio_get_num_queues(VirtIODevice *vdev);
+ void virtio_queue_set_rings(VirtIODevice *vdev, int n, hwaddr desc,
+                             hwaddr avail, hwaddr used);
++void virtio_queue_unmap_rings(VirtIODevice *vdev, int n);
+ void virtio_queue_update_rings(VirtIODevice *vdev, int n);
+ void virtio_init_region_cache(VirtIODevice *vdev, int n);
+ void virtio_queue_set_align(VirtIODevice *vdev, int n, int align);

@@ -1,0 +1,45 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] scsi: virtio_scsi: unmap the event buffers of a stopped device
+
+virtscsi_remove_vqs() deletes the queues without taking the event
+buffers back. These are always posted, so their DMA mappings stay for
+good: 8 per device every time the driver is removed or the system is
+suspended. With Xen grants each mapping is a grant, and the grants of a
+VM are limited.
+
+Detach them after the reset. They are part of struct virtio_scsi, so
+there is nothing to free. The queue pointer is cleared, because remove
+can run after a restore which failed.
+
+Tested in QEMU with swiotlb=force, driver unbound and bound 10 times,
+with and without a disk: 80 bounce slots stayed in use before, none
+after. The suspend path uses the same function and was not run.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/drivers/scsi/virtio_scsi.c
++++ b/drivers/scsi/virtio_scsi.c
+@@ -829,9 +829,23 @@
+ 
+ static void virtscsi_remove_vqs(struct virtio_device *vdev)
+ {
++	struct virtio_scsi *vscsi = shost_priv(virtio_scsi_host(vdev));
++
+ 	/* Stop all the virtqueues. */
+ 	virtio_reset_device(vdev);
++
++	/* Part of vscsi, nothing to free: this unmaps the event buffers. There
++	 * is no queue if virtscsi_init() failed.
++	 */
++	if (vscsi->event_vq.vq) {
++		spin_lock_irq(&vscsi->event_vq.vq_lock);
++		while (virtqueue_detach_unused_buf(vscsi->event_vq.vq))
++			;
++		spin_unlock_irq(&vscsi->event_vq.vq_lock);
++	}
++
+ 	vdev->config->del_vqs(vdev);
++	vscsi->event_vq.vq = NULL;
+ }
+ 
+ static int virtscsi_init(struct virtio_device *vdev,

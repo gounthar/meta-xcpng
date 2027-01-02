@@ -1,0 +1,33 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] vsock/virtio: unmap the event buffers of a stopped device
+
+virtio_vsock_vqs_del() takes the unused receive and transmit buffers
+back from the device, but not the event buffers, and these are always
+posted. So their DMA mappings stay for good: 8 per device every time the
+driver is removed or the system is suspended. With Xen grants each
+mapping is a grant, and the grants of a VM are limited.
+
+Detach them too. They are part of struct virtio_vsock, so there is
+nothing to free.
+
+Tested in QEMU with swiotlb=force, driver unbound and bound 10 times:
+80 bounce slots stayed in use before, none after. The suspend path uses
+the same function and was not run.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/net/vmw_vsock/virtio_transport.c
++++ b/net/vmw_vsock/virtio_transport.c
+@@ -777,6 +777,12 @@
+ 		kfree_skb(skb);
+ 	mutex_unlock(&vsock->tx_lock);
+ 
++	/* Part of vsock, nothing to free: this unmaps the event buffers. */
++	mutex_lock(&vsock->event_lock);
++	while (virtqueue_detach_unused_buf(vsock->vqs[VSOCK_VQ_EVENT]))
++		;
++	mutex_unlock(&vsock->event_lock);
++
+ 	/* Delete virtqueues and flush outstanding callbacks if any */
+ 	vdev->config->del_vqs(vdev);
+ 

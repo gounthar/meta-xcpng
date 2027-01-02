@@ -261,9 +261,9 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 
 %changelog
 * Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.28
-- The sound of a VM no longer ends for good when a busy host holds up the
-  virtual sound card for more than a tenth of a second. This works for VMs
-  that run this kernel
+- After a gap in a VM's sound, a busy host could end the sound for good by
+  holding up the virtual sound card for a tenth of a second. The VM now waits
+  for 10 seconds. This works for VMs that run this kernel
 
 * Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.27
 - A VM with a virtual keyboard or mouse no longer loses 64 grants per device at

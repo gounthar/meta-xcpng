@@ -21,7 +21,7 @@
 
 %global rev 427dedb58
 %global krel 0.riscv64.20261231.git%{rev}
-%global pkgrel 28
+%global pkgrel 29
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -92,6 +92,8 @@ Patch22: 0023-virtio-scsi-unmap-the-event-buffers.patch
 Patch23: 0024-virtio-vsock-unmap-the-event-buffers.patch
 # A busy host must not end a VM's sound
 Patch24: 0025-ALSA-virtio-wait-longer-for-the-device.patch
+# Faster suspend and resume, with a Xen that flushes once per group of pages
+Patch25: 0026-xen-xlate_mmu-map-foreign-pages-in-groups.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -161,6 +163,7 @@ together, so that a host can go back to the one before.
 %patch -P 22 -p1
 %patch -P 23 -p1
 %patch -P 24 -p1
+%patch -P 25 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -260,6 +263,11 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.29
+- Suspending and resuming a VM takes about half the time: dom0 maps the VM's
+  memory in groups of 64 pages. This needs the Xen package of the same round,
+  with an older one it works at the old speed
+
 * Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.28
 - After a gap in a VM's sound, a busy host could end the sound for good by
   holding up the virtual sound card for a tenth of a second. The VM now waits

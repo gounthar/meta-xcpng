@@ -1,0 +1,35 @@
+From: Bruno Verachten <gounthar@gmail.com>
+Subject: [PATCH] ALSA: virtio: wait longer for the device
+
+A write that waits for space fails with -EIO when no period ends within
+110% of the buffer time, or 100 ms for a small buffer. That suits a
+sound card that runs on its own clock. This device is a program on the
+host: when the host is busy it can stand still for longer and then go
+on. SDL takes -EIO for the loss of the card and stays silent for good.
+
+Wait for 10 seconds instead.
+
+Tested in a Xen guest with SDL and a buffer of 46 ms, while the device
+was paused about 140 times for 40 to 220 ms, 4 runs each. Without this
+change the first write that waited over 100 ms ended the sound (2 runs;
+no write waited that long in the other 2). With it, 274 writes waited
+longer than that and the sound went on in all 4 runs.
+
+Signed-off-by: Bruno Verachten <gounthar@gmail.com>
+---
+--- a/sound/virtio/virtio_pcm_ops.c
++++ b/sound/virtio/virtio_pcm_ops.c
+@@ -112,6 +112,13 @@
+ 	substream->runtime->hw = vss->hw;
+ 	substream->private_data = vss;
+ 
++	/*
++	 * The device is a program on the host and may be held up for much
++	 * longer than the default, which is 100 ms for a small buffer. A
++	 * write would then fail with -EIO although the device goes on.
++	 */
++	substream->wait_time = 10 * MSEC_PER_SEC;
++
+ 	snd_pcm_hw_constraint_integer(substream->runtime,
+ 				      SNDRV_PCM_HW_PARAM_PERIODS);
+ 

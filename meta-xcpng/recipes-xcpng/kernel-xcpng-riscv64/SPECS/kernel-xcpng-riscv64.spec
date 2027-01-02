@@ -21,7 +21,7 @@
 
 %global rev 427dedb58
 %global krel 0.riscv64.20261231.git%{rev}
-%global pkgrel 27
+%global pkgrel 28
 # The package's release, with the +bN of a rebuild, so that any two builds have
 # their own files and can be installed together
 %global klocal %{krel}.%{pkgrel}%{?autorev}.riscv64
@@ -90,6 +90,8 @@ Patch20: 0021-ALSA-virtio-unmap-the-buffers-of-a-stopped-device.patch
 Patch21: 0022-virtio-input-unmap-the-event-buffers.patch
 Patch22: 0023-virtio-scsi-unmap-the-event-buffers.patch
 Patch23: 0024-virtio-vsock-unmap-the-event-buffers.patch
+# A busy host must not end a VM's sound
+Patch24: 0025-ALSA-virtio-wait-longer-for-the-device.patch
 ExclusiveArch: riscv64
 
 BuildRequires: gcc
@@ -158,6 +160,7 @@ together, so that a host can go back to the one before.
 %patch -P 21 -p1
 %patch -P 22 -p1
 %patch -P 23 -p1
+%patch -P 24 -p1
 
 %build
 cp %{SOURCE1} .config
@@ -257,6 +260,11 @@ ln -sfn vmlinuz-%{uname} /boot/vmlinuz-xcpng
 /lib/modules/%{uname}
 
 %changelog
+* Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.28
+- After a gap in a VM's sound, a busy host could end the sound for good by
+  holding up the virtual sound card for a tenth of a second. The VM now waits
+  for 10 seconds. This works for VMs that run this kernel
+
 * Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 6.18.71-0.riscv64.20261231.git427dedb58.27
 - A VM with a virtual keyboard or mouse no longer loses 64 grants per device at
   each suspend and live move. SCSI and vsock devices lost 8 when removed

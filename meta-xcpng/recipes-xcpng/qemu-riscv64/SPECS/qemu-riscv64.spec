@@ -278,9 +278,11 @@ cp -r scripts/qmp %{buildroot}%{_datarootdir}/qemu
 * Sat Jan 02 2027 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.26
 - Let go of the memory of a sound card's queues when the VM switches them off
   or resets the card. Suspend and resume of such a VM need this, a newer kernel
-  in the VM and a Xen later than release 28. Until then, don't suspend it
+  in the VM and a newer Xen: up to release 29, Xen refuses to restore it. Until
+  then, don't suspend it
 - Tell Xen which pages of the VM QEMU writes to, for live moves of a VM with a
-  sound card. Xen release 28 doesn't take these reports: QEMU then logs one line
+  sound card. Xen up to release 29 doesn't take these reports: QEMU then logs
+  one line
 - Releases 1.20 to 1.25 were test builds and never published
 
 * Tue Dec 29 2026 Bruno Verachten <gounthar@gmail.com> - 10.1.0-1.19
